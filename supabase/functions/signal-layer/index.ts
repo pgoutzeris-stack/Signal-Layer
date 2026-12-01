@@ -5604,7 +5604,7 @@ async function callPerplexityJson(options: ModelCallOptions): Promise<ModelCallR
       if (response.ok) {
         const antwort = parsePerplexityAntwort(roh);
         if (!antwort.content.trim()) {
-          return { ok: false, text: "", status, error: `empty completion (finish ${antwort.finish || "none"})`, usage: antwort.usage, attempts: attemptsUsed };
+          return { ok: false, text: "", status, error: antwort.error ? `${antwort.error} (finish ${antwort.finish || "none"})` : `empty completion (finish ${antwort.finish || "none"})`, usage: antwort.usage, attempts: attemptsUsed };
         }
         await options.onPulse?.({ phase: "done", model: options.model, chars: antwort.content.length });
         return { ok: true, text: antwort.content, status, error: "", usage: antwort.usage, attempts: attemptsUsed };
