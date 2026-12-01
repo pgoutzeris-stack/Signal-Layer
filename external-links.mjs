@@ -9,6 +9,7 @@
 /** Fenster, denen der Signal Layer einen Link zum Öffnen geben darf. */
 export const ROOTS_PARENT_ORIGINS = new Set([
   "https://pgoutzeris-stack.github.io",
+  "https://roots-intranet.app",
   "https://tauri.localhost",
   "tauri://localhost",
 ]);

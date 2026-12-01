@@ -1,12 +1,12 @@
 <!DOCTYPE html>
 <html lang="de">
 <head>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com https://cdn.sheetjs.com https://pgoutzeris-stack.github.io; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://fonts.cdnfonts.com; font-src 'self' data: https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://fonts.cdnfonts.com; img-src 'self' data: blob: https:; connect-src 'self' https://csmguwcvzreefluhahyu.supabase.co wss://csmguwcvzreefluhahyu.supabase.co; form-action 'self' https://csmguwcvzreefluhahyu.supabase.co; media-src 'self' blob: data:; worker-src 'self' blob:; manifest-src 'self'; upgrade-insecure-requests">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com https://cdn.sheetjs.com https://pgoutzeris-stack.github.io https://roots-intranet.app; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://fonts.cdnfonts.com; font-src 'self' data: https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://fonts.cdnfonts.com; img-src 'self' data: blob: https:; connect-src 'self' https://csmguwcvzreefluhahyu.supabase.co wss://csmguwcvzreefluhahyu.supabase.co; form-action 'self' https://csmguwcvzreefluhahyu.supabase.co; media-src 'self' blob: data:; worker-src 'self' blob:; manifest-src 'self'; upgrade-insecure-requests">
   <meta name="referrer" content="no-referrer">
 <meta charset="UTF-8">
-<link rel="icon" href="https://pgoutzeris-stack.github.io/ROOTS_Intranet/assets/favicon/favicon.ico" sizes="any">
-<link rel="icon" type="image/png" sizes="32x32" href="https://pgoutzeris-stack.github.io/ROOTS_Intranet/assets/favicon/favicon-32.png">
-<link rel="apple-touch-icon" href="https://pgoutzeris-stack.github.io/ROOTS_Intranet/assets/favicon/apple-touch-icon.png">
+<link rel="icon" href="/ROOTS_Intranet/assets/favicon/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/ROOTS_Intranet/assets/favicon/favicon-32.png">
+<link rel="apple-touch-icon" href="/ROOTS_Intranet/assets/favicon/apple-touch-icon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Signal Layer</title>
 <link rel="stylesheet" href="https://fonts.cdnfonts.com/css/circular-std">
@@ -14,7 +14,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 <link rel="stylesheet" href="./dashboard-insights.css?v=20261117-8">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.110.8"></script>
-<script defer src="https://pgoutzeris-stack.github.io/ROOTS_Intranet/roots-user-bridge.js?v=20261125-toast-event"></script>
+<script defer src="/ROOTS_Intranet/roots-user-bridge.js?v=20261201-domain"></script>
 <style>
   :root {
     --ink:            #0f172a;
@@ -2167,7 +2167,7 @@
     <div class="login-card">
       <div class="login-title">ROOTS <span>Intranet</span></div>
       <p style="margin:0 0 1.25rem;color:var(--muted);font-size:.84rem;line-height:1.5;text-align:center">Bitte melde dich im ROOTS Intranet an und öffne Signal Layer dort erneut.</p>
-      <a class="btn-primary" href="https://pgoutzeris-stack.github.io/ROOTS_Intranet/#signal-layer" style="width:100%;justify-content:center;text-decoration:none">
+      <a class="btn-primary" href="/ROOTS_Intranet/#signal-layer" style="width:100%;justify-content:center;text-decoration:none">
         <i class="fa-solid fa-arrow-right"></i> Zum ROOTS Intranet
       </a>
     </div>
@@ -2703,7 +2703,7 @@ try {
 </script>
 <script type="module">
 import { SB_URL, SB_ANON } from './config.js';
-  import { initApp } from './app.js?v=20261201-5';
+  import { initApp } from './app.js?v=20261201-6';
 
 const { createClient } = window.supabase;
 const signalLayerEmbeddedAuth = window.parent !== window;
