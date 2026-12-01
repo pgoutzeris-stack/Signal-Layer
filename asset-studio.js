@@ -9306,6 +9306,30 @@ ${stages}${post}
     return true;
   }
 
+  /**
+   * data:-Bild als Datei speichern. Dekodiert selbst statt per fetch: die CSP
+   * des Signal Layer erlaubt connect-src data: nicht. Gespeichert wird ueber
+   * eine Blob-Adresse wie beim HTML-Download, denn Chrome verwirft
+   * data:-Downloads im Intranet-iframe. In der Mac-App reicht der Wrapper
+   * Blob-Downloads ueber denselben Weg wie das HTML.
+   */
+  function ladeBildHerunter(src, name) {
+    const treffer = /^data:(image\/[a-z+]+);base64,(.+)$/.exec(src);
+    if (!treffer) throw new Error("kein Bild");
+    const roh = atob(treffer[2]);
+    const bytes = new Uint8Array(roh.length);
+    for (let i = 0; i < roh.length; i += 1) bytes[i] = roh.charCodeAt(i);
+    const blob = new Blob([bytes], { type: treffer[1] });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${name}.${treffer[1] === "image/png" ? "png" : "jpg"}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
   function download(bestaetigt = false) {
     harvest();
     if (!memoOutputReady()) return;
@@ -9773,19 +9797,11 @@ ${stages}${post}
     if (act === "privat-bild-laden") {
       const src = privatBildSrc();
       if (!src) return;
-      // Ueber einen Blob, nicht ueber die data:-Adresse: im Intranet laeuft
-      // das Studio in einem fremden iframe, dort verwirft Chrome Downloads
-      // von data:-Adressen still. Der HTML-Download geht denselben Weg.
-      void fetch(src).then((antwort) => antwort.blob()).then((blob) => {
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = `linkedin-bild-${new Date().toISOString().slice(0, 10)}.${blob.type === "image/png" ? "png" : "jpg"}`;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 4000);
-      }).catch(() => notify?.("Das Visual konnte nicht geladen werden.", "err"));
+      try {
+        ladeBildHerunter(src, `linkedin-bild-${new Date().toISOString().slice(0, 10)}`);
+      } catch {
+        notify?.("Das Visual konnte nicht heruntergeladen werden.", "err");
+      }
       return;
     }
     if (act === "own") {
