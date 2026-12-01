@@ -65,7 +65,7 @@ function css() {
 .cl-bar{flex-wrap:wrap;}
 .cl-bar select{height:34px; padding:0 12px; border:1px solid var(--line); border-radius:999px; background:var(--bg); color:var(--ink); font:inherit; font-size:.72rem; font-weight:650; cursor:pointer;}
 .cl-liste{display:flex; flex-direction:column; background:var(--bg); border:1px solid var(--line); border-radius:14px; overflow:hidden; box-shadow:var(--shadow-dash);}
-.cl-zeile{display:grid; font-size:inherit; grid-template-columns:minmax(0,1fr) 120px 110px 130px 96px; gap:14px; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line); cursor:pointer; text-align:left; background:transparent; border-left:0; border-right:0; border-top:0; font:inherit; color:var(--ink); width:100%;}
+.cl-zeile{display:grid; font-size:inherit; grid-template-columns:minmax(0,1fr) 120px 110px 130px 96px 34px; gap:14px; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line); cursor:pointer; text-align:left; background:transparent; border-left:0; border-right:0; border-top:0; font:inherit; color:var(--ink); width:100%;}
 .cl-zeile:last-child{border-bottom:0;}
 .cl-zeile:hover{background:color-mix(in srgb, var(--brand) 4%, var(--bg));}
 .cl-kopf{cursor:default; font-size:.7rem; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; background:var(--surface,#f8fafc);}
@@ -92,11 +92,14 @@ function css() {
 .cl-zeile--gruppe .cl-titel::before{content:""; position:absolute; left:35px; top:50%; width:0; height:0; margin-top:-3.5px; border-left:5px solid #cbd5e1; border-top:3.5px solid transparent; border-bottom:3.5px solid transparent;}
 .cl-zeile--gruppe:last-child{padding-bottom:12px;}
 .cl-datum{font-size:.74rem; color:var(--muted); font-variant-numeric:tabular-nums;}
-@media (max-width:900px){.cl-zeile{grid-template-columns:minmax(0,1fr) 110px;} .cl-zeile > :nth-child(n+3){display:none;}}`;
+.cl-signal{width:30px; height:30px; display:inline-grid; place-items:center; border-radius:8px; color:var(--muted); font-size:.78rem; cursor:pointer;}
+.cl-signal:hover, .cl-signal:focus-visible{color:var(--brand); background:var(--brand-light,#eff6ff); outline:none;}
+@media (max-width:900px){.cl-zeile{grid-template-columns:minmax(0,1fr) 110px 34px;} .cl-zeile > :nth-child(n+3):not(:last-child){display:none;}}`;
   document.head.appendChild(stil);
 }
 
 let entwurfArtikel = null;
+let oeffneSignal = null;
 const signalHoerer = new Set();
 
 /** Listen der Signale melden sich hier an und zeichnen bei jeder Aenderung neu. */
@@ -245,6 +248,7 @@ function zeichneListe(root, liste) {
       <span>${personHtml(i.author)}</span>
       <span>${i.owner ? personHtml(i.owner) : '<span class="cl-tag">Entwurf</span>'}</span>
       <span class="cl-datum">${escapeHtml(datum(i.updated_at || i.created_at))}</span>
+      <span>${i.article_id ? `<span class="cl-signal" role="button" tabindex="0" data-cl-signal="${escapeHtml(i.article_id)}" title="Signal öffnen" aria-label="Signal öffnen"><i class="fa-solid fa-arrow-up-right-from-square"></i></span>` : ""}</span>
     </button>`;
   };
   const teile = [...gruppen.values()].map((liste) => {
@@ -252,7 +256,7 @@ function zeichneListe(root, liste) {
     const erste = liste[0];
     return `<div class="cl-gruppe"><div class="cl-gruppe-kopf"><b>${escapeHtml(erste.signal_title || erste.article_title || "Signal")}</b></div>${liste.map((i) => zeile(i, true)).join("")}</div>`;
   });
-  ziel.innerHTML = `<div class="cl-zeile cl-kopf"><span>Content</span><span>Bereich</span><span>Erstellt von</span><span>Übernommen von</span><span>Stand</span></div>${teile.join("")}`;
+  ziel.innerHTML = `<div class="cl-zeile cl-kopf"><span>Content</span><span>Bereich</span><span>Erstellt von</span><span>Übernommen von</span><span>Stand</span><span></span></div>${teile.join("")}`;
 }
 
 let contentRoot = null;
@@ -317,7 +321,19 @@ function contentAnsichtBauen(root) {
     sel.value = contentFilter[sel.dataset.cl];
     sel.addEventListener("change", () => { contentFilter[sel.dataset.cl] = sel.value; zeichneListe(root, contentDaten); });
   });
+  const signalKnopf = (e) => {
+    const knopf = e.target.closest("[data-cl-signal]");
+    if (!knopf) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    oeffneSignal?.(knopf.dataset.clSignal);
+    return true;
+  };
+  root.querySelector(".cl-liste").addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && e.target.closest?.("[data-cl-signal]")) signalKnopf(e);
+  });
   root.querySelector(".cl-liste").addEventListener("click", (e) => {
+    if (signalKnopf(e)) return;
     const zeile = e.target.closest("[data-cl-id]");
     if (!zeile) return;
     const eintrag = contentDaten.find((i) => String(i.id) === zeile.dataset.clId);
@@ -332,6 +348,7 @@ export function initContentListe(optionen) {
   callApi = optionen.callApi;
   if (typeof optionen.escapeHtml === "function") escapeHtml = optionen.escapeHtml;
   oeffneEntwurf = optionen.openDraft;
+  oeffneSignal = optionen.openSignal;
   contentRoot = optionen.contentRoot || null;
   css();
   document.querySelectorAll("#view-results .signal-toolbar, #view-simple-results .signal-toolbar").forEach(leisteEinbauen);

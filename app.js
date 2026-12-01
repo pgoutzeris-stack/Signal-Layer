@@ -8,16 +8,16 @@ import { deriveSimpleHeaderState, simpleProgressCounts, simpleRunErrorPresentati
 import { advancedVersionLabel, simpleVersionDateLabel } from "./simple-view-state.mjs?v=20261013-5";
 import { ROOTS_PARENT_ORIGINS, externalUrlFromValue, hasExternalSource, parentOriginCandidates } from "./external-links.mjs?v=20260824-0305";
 import { paywallPillHtml } from "./paywall-pill.mjs?v=20260930-1";
-import { activateSimpleMode, deactivateSimpleMode, initSimpleMode, renderSimpleSettings, showSimpleView } from "./simple-mode.js?v=20261201-3";
+import { activateSimpleMode, deactivateSimpleMode, initSimpleMode, renderSimpleSettings, showSimpleView } from "./simple-mode.js?v=20261201-4";
 import { articleDisplayTitle, articleOriginalTitle } from "./article-title.mjs?v=20260930-1";
 // Das Asset-Studio legt sich als eigenes Overlay über das Artikel-Popup und
 // bekommt alles Nötige übergeben, damit es keine App-Interna anfassen muss.
-import { openAssetStudio, closeAssetStudio, laufendeEntwuerfeWiederherstellen } from "./asset-studio.js?v=20261201-3";
-import { fehlerKlartext } from "./fehler-klartext.mjs?v=20261201-3";
-import { openManualSignal } from "./manual-signal.js?v=20261201-3";
-import { initPerformanceDashboard } from "./dashboard-insights.js?v=20261201-3";
+import { openAssetStudio, closeAssetStudio, laufendeEntwuerfeWiederherstellen } from "./asset-studio.js?v=20261201-4";
+import { fehlerKlartext } from "./fehler-klartext.mjs?v=20261201-4";
+import { openManualSignal } from "./manual-signal.js?v=20261201-4";
+import { initPerformanceDashboard } from "./dashboard-insights.js?v=20261201-4";
 import { paintArticleAuthors, paintAssetAuthors } from "./asset-authors.mjs?v=20260830-1705";
-import { beiSignalFilter, initContentListe, signalPasst, zeigeContent } from "./content-liste.mjs?v=20261201-3";
+import { beiSignalFilter, initContentListe, signalPasst, zeigeContent } from "./content-liste.mjs?v=20261201-4";
 
 let sb = null;
 let sources = [];
@@ -5337,6 +5337,7 @@ export function initApp(client) {
       callApi,
       escapeHtml,
       contentRoot: document.getElementById("view-contents"),
+      openSignal: (artikelId) => void openArticleDetail(artikelId, { action: "get_simple_article_detail" }),
       openDraft: (eintrag) => void openAssetStudio({
         kind: eintrag.kind === "memo" ? "memo" : "linkedin",
         articleId: eintrag.article_id,
