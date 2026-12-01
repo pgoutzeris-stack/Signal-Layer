@@ -854,6 +854,14 @@ const CHROME_CSS = `
   display:grid; place-items:center; font-size:13px; color:#0f172a;
 }
 #as-overlay .as-ribbon button:hover{background:#fff; color:var(--brand,#206efb); box-shadow:0 0 0 1px var(--line,#e2e8f0);}
+#as-overlay .as-ribbon.is-ki-gesperrt > :not(.as-ribbon-info){opacity:.35; pointer-events:none; filter:grayscale(1);}
+#as-overlay .as-ribbon-info{position:relative; margin-left:6px; width:30px; height:30px; display:inline-flex; align-items:center; justify-content:center; color:var(--brand,#206efb); font-size:15px; cursor:help; border-radius:8px;}
+#as-overlay .as-ribbon-info:focus-visible{outline:2px solid var(--brand,#206efb); outline-offset:1px;}
+#as-overlay .as-ribbon-tip{position:absolute; top:calc(100% + 8px); left:0; width:260px; padding:10px 12px; border-radius:10px; background:#0f172a; color:#fff; font-size:12px; font-weight:500; line-height:1.45; box-shadow:0 10px 30px rgba(15,23,42,.25); opacity:0; visibility:hidden; transition:opacity .15s; z-index:30; pointer-events:none;}
+#as-overlay .as-ribbon-info:hover .as-ribbon-tip, #as-overlay .as-ribbon-info:focus .as-ribbon-tip{opacity:1; visibility:visible;}
+#as-overlay .as-btn.is-hinweis{animation:as-hinweis 1s ease-in-out infinite; box-shadow:0 0 0 3px rgba(32,110,251,.35), 0 0 18px rgba(32,110,251,.55);}
+@keyframes as-hinweis{50%{box-shadow:0 0 0 6px rgba(32,110,251,.18), 0 0 26px rgba(32,110,251,.7);}}
+@media (prefers-reduced-motion: reduce){#as-overlay .as-btn.is-hinweis{animation:none;}}
 #as-overlay .as-ribbon hr{width:1px; height:22px; border:0; background:var(--line,#e2e8f0); margin:0 4px;}
 #as-overlay .as-ribbon .as-swatch{width:16px; height:16px; border-radius:999px; border:1px solid rgba(15,23,42,.18); display:block;}
 #as-overlay .as-ribbon select{
@@ -6472,7 +6480,7 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
       const vorhanden = Boolean(privatBildSrc());
       const knoepfe = state.assetId
         ? `<button type="button" class="as-btn as-btn--primary" data-act="ki-editor" data-ziel="bild"><i class="fa-solid fa-wand-magic-sparkles"></i>Mit KI bearbeiten</button><button type="button" class="as-btn" data-act="ki-visual"${state.kiLaeuft ? " disabled" : ""}><i class="fa-solid fa-rotate-right"></i>${vorhanden ? "Visual neu generieren" : "Visual generieren"}</button>`
-          + (vorhanden ? `<button type="button" class="as-btn" data-act="privat-bild-laden"><i class="fa-solid fa-image"></i>Visual herunterladen</button>` : "")
+          + (vorhanden ? `<button type="button" class="as-btn" data-act="privat-bild-laden"><i class="fa-solid fa-download"></i>Visual herunterladen</button>` : "")
         : "";
       return knoepfe || bildZeile ? `<div class="as-group"><span>Visual${state.privatBildStil ? ` · ${esc(state.privatBildStil)}` : ""}</span>${knoepfe}${bildZeile ? `<p class="as-savehint">${esc(bildZeile)}</p>` : ""}</div>` : "";
     }
@@ -7006,6 +7014,8 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     const open = overlay.classList.contains("as-fs-open");
     // Privates Visual im Entwurf: Vollbild per Klick aufs Bild, kein eigener Knopf.
     if (!open && !isMemo && state.step === "draft" && state.answers.profile === "private") return "";
+    // Im Bearbeiten wird mit der Maus gezoomt (Strg/Cmd + Mausrad, Pinch), kein Vollbild.
+    if (!open && state.step === "edit") return "";
     return `<button type="button" class="as-fs-btn" data-act="toggle-fs" aria-label="${open ? "Vollbild beenden" : "Vollbild"}"><i class="fa-solid fa-${open ? "compress" : "expand"}"></i></button>`;
   }
 
@@ -7909,6 +7919,7 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
       ribbon.setAttribute("data-open", "1");
       bindFmtHost(ribbon);
       aktualisiereRibbonFrei();
+      kiBildSperre(ribbon);
     }
     if (!fmtBar) {
       fmtBar = document.createElement("div");
@@ -7934,6 +7945,35 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
       if (field) return field;
     }
     return lastField && lastField.isConnected ? lastField : null;
+  }
+
+  /** Ein voll KI-generiertes Visual wird nur ueber die KI bearbeitet. */
+  function nurKiBild() {
+    return !isMemo && state.slides.length > 0
+      && state.slides.every((slide) => String(slide?.ki_layout || "").includes("data-ki-bild"));
+  }
+
+  function kiBildSperre(ribbon) {
+    const gesperrt = nurKiBild();
+    ribbon.classList.toggle("is-ki-gesperrt", gesperrt);
+    ribbon.querySelectorAll("button, select").forEach((el) => {
+      if (gesperrt) el.setAttribute("tabindex", "-1"); else el.removeAttribute("tabindex");
+    });
+    ribbon.querySelector("[data-ki-hinweis]")?.remove();
+    if (!gesperrt) return;
+    const info = document.createElement("span");
+    info.className = "as-ribbon-info";
+    info.setAttribute("data-ki-hinweis", "");
+    info.setAttribute("tabindex", "0");
+    info.setAttribute("aria-label", "Hinweis zur Bildbearbeitung");
+    info.innerHTML = `<i class="fa-solid fa-circle-info"></i><span class="as-ribbon-tip" role="tooltip">Manuelle Bildbearbeitung ist für KI-generierte Visuals nicht vorgesehen. Nutze „Mit KI bearbeiten“.</span>`;
+    const leuchten = (an) => shell.querySelectorAll('[data-act="ki-editor"][data-ziel="bild"]')
+      .forEach((knopf) => knopf.classList.toggle("is-hinweis", an));
+    info.addEventListener("mouseenter", () => leuchten(true));
+    info.addEventListener("mouseleave", () => leuchten(false));
+    info.addEventListener("focus", () => leuchten(true));
+    info.addEventListener("blur", () => leuchten(false));
+    ribbon.appendChild(info);
   }
 
   function updateFormatBar() {
@@ -9604,7 +9644,7 @@ ${stages}${post}
     }
     const hit = event.target.closest("[data-act]");
     // Klick aufs Visual: Vollbild statt Seitenleiste (die oeffnet das i).
-    if (!hit && stageEl && event.target.closest("[data-ki-bild]")) {
+    if (!hit && stageEl && state.step !== "edit" && event.target.closest("[data-ki-bild]")) {
       toggleFullscreen();
       return;
     }
@@ -9733,12 +9773,19 @@ ${stages}${post}
     if (act === "privat-bild-laden") {
       const src = privatBildSrc();
       if (!src) return;
-      const link = document.createElement("a");
-      link.href = src;
-      link.download = `linkedin-bild-${new Date().toISOString().slice(0, 10)}.${src.startsWith("data:image/png") ? "png" : "jpg"}`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
+      // Ueber einen Blob, nicht ueber die data:-Adresse: im Intranet laeuft
+      // das Studio in einem fremden iframe, dort verwirft Chrome Downloads
+      // von data:-Adressen still. Der HTML-Download geht denselben Weg.
+      void fetch(src).then((antwort) => antwort.blob()).then((blob) => {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `linkedin-bild-${new Date().toISOString().slice(0, 10)}.${blob.type === "image/png" ? "png" : "jpg"}`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+      }).catch(() => notify?.("Das Visual konnte nicht geladen werden.", "err"));
       return;
     }
     if (act === "own") {

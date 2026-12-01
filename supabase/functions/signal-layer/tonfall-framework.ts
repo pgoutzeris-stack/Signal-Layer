@@ -135,7 +135,7 @@ const FLOSKELN = [
 ];
 
 /** Liefert Befunde in Klartext. Leere Liste heisst: nichts gefunden. */
-export function captionSlopBefunde(caption: string): string[] {
+export function captionSlopBefunde(caption: string, karte: TonfallKarte = {}): string[] {
   const text = ohneUnicodeFett(caption);
   const befunde: string[] = [];
   const saetze = text.split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
@@ -149,8 +149,13 @@ export function captionSlopBefunde(caption: string): string[] {
   const doppelpunktPointe = saetze.filter((s) => /^[A-ZÄÖÜ][^:]{2,40}:\s+[a-zäöü]/.test(s) && !/^(?:Laut|Quelle)/.test(s));
   if (doppelpunktPointe.length) befunde.push(`Doppelpunkt-Enthüllung: „${doppelpunktPointe[0].slice(0, 70)}“. Als normalen Satz schreiben.`);
 
-  const kontraste = (text.match(/\bnicht\b[^.!?\n]{1,80}\bsondern\b|\bund nicht\b[^.!?\n]{1,60}[.!?]/gi) || []).length;
-  if (kontraste > 1) befunde.push(`Mehr als ein Kontrast „nicht X, sondern Y“ (${kontraste}).`);
+  const kontraste = (text.match(/\b(?:nicht|kein(?:e|en|er|es)?)\b[^.!?\n]{1,80}\bsondern\b|\bund nicht\b[^.!?\n]{1,60}[.!?]/gi) || []).length;
+  const erlaubt = karte.kontrast === "nein" ? 0 : 1;
+  if (kontraste > erlaubt) {
+    befunde.push(erlaubt
+      ? `Mehr als ein Kontrast „nicht X, sondern Y“ (${kontraste}). Höchstens einen stehen lassen.`
+      : `Kontrast „nicht X, sondern Y“ in einem Post ohne Kontrast (${kontraste}). Die Aussage direkt formulieren.`);
+  }
 
   if (/[—–]/.test(text)) befunde.push("Gedankenstrich im Text. Durch Punkt, Komma oder Doppelpunkt ersetzen.");
 
@@ -172,10 +177,8 @@ export function captionSlopBefunde(caption: string): string[] {
     if (treffer) befunde.push(`Floskel „${treffer[0]}“. Durch den konkreten Vorgang ersetzen.`);
   }
 
-  // Satzrhythmus: alle Saetze mittellang.
-  const laenge = saetze.filter((s) => s.length > 3 && !/^\d\.\s/.test(s)).map((s) => s.split(/\s+/).length);
-  if (laenge.length >= 6 && !laenge.some((l) => l <= 6) ) befunde.push("Kein kurzer Satz unter sechs Wörtern. Den Rhythmus mischen.");
-  if (laenge.length >= 6 && !laenge.some((l) => l >= 22)) befunde.push("Kein langer Satz über 22 Wörtern. Den Rhythmus mischen.");
+  // Satzrhythmus steht nur im Prompt: im Test hat die Reparatur ihn nicht
+  // verlaesslich verbessert und dafuer gute Saetze umgeschrieben.
 
   // Hook wiederholt: das Kernnomen der ersten Zeile taucht als Satzanfang wieder auf.
   const ersteZeile = text.split("\n").find((z) => z.trim()) || "";

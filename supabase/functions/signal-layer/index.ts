@@ -8151,7 +8151,7 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
       && assetPhaseRemainingMs(isolateStartedAt) > 45_000
     ) {
       const caption = String((payload as Record<string, unknown>).post_text || "");
-      const befunde = captionSlopBefunde(caption);
+      const befunde = captionSlopBefunde(caption, tonAntworten.tonfall_karte || {});
       loggen("tonfall_pruefung", { n: befunde.length, befunde: befunde.slice(0, 8) });
       if (befunde.length) {
         try {
@@ -8166,7 +8166,7 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
           let neu = "";
           try { neu = String((JSON.parse(antwort.text.replace(/^```(?:json)?\s*|\s*```$/g, "")) as Record<string, unknown>).post_text || ""); } catch { neu = ""; }
           neu = sterneZuFett(fettUmlauteNormal(neu.trim())).slice(0, 3_000);
-          const rest = neu ? captionSlopBefunde(neu) : befunde;
+          const rest = neu ? captionSlopBefunde(neu, tonAntworten.tonfall_karte || {}) : befunde;
           if (neu && rest.length < befunde.length) {
             (payload as Record<string, unknown>).post_text = neu;
             loggen("tonfall_repariert", { vorher: befunde.length, nachher: rest.length, kosten_eur: repKosten });

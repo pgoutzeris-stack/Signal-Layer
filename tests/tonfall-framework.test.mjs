@@ -57,3 +57,11 @@ test("Framework: nur gültige Ausprägungen, Karte zieht je Merkmal eine", () =>
   assert.match(block, /höchstens 2/);
   assert.match(block, /Nachsatz-Fragment/);
 });
+
+test("Kontrast: Karte ohne Kontrast meldet schon einen, sonst erst den zweiten", () => {
+  const einer = "Die Kaufentscheidung beginnt nicht im Shop, sondern in der leeren Wohnung.";
+  assert.deepEqual(captionSlopBefunde(einer, { kontrast: "ja" }), []);
+  assert.match(captionSlopBefunde(einer, { kontrast: "nein" }).join(), /ohne Kontrast/);
+  const zwei = `${einer} Ikea baut keine neue Infrastruktur, sondern nutzt Daten.`;
+  assert.match(captionSlopBefunde(zwei, { kontrast: "ja" }).join(), /Mehr als ein Kontrast/);
+});
