@@ -2139,6 +2139,19 @@
   }
   .asset-launch:hover .asset-launch-arrow, .asset-launch:focus-visible .asset-launch-arrow { transform: translateX(3px); }
   .asset-launch:disabled { opacity: .6; cursor: wait; }
+  .asset-launch.is-offen .asset-launch-arrow { transform: rotate(180deg); }
+  .asset-wahl { display: grid; gap: .35rem; margin-top: .4rem; }
+  .asset-wahl[hidden] { display: none; }
+  .asset-wahl-option {
+    display: flex; align-items: center; gap: .6rem; padding: .6rem .8rem;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
+    font: inherit; font-size: .8rem; font-weight: 600; color: var(--text, inherit);
+    text-align: left; cursor: pointer; transition: background .15s, border-color .15s;
+  }
+  .asset-wahl-option i { width: 18px; text-align: center; color: var(--brand); }
+  .asset-wahl-option:hover, .asset-wahl-option:focus-visible {
+    outline: none; border-color: var(--brand); background: var(--brand-light);
+  }
 
   /* Alles Uebrige des Studios stylt asset-studio.js in einer eigenen Insel:
      das Overlay muss auch als heruntergeladene Einzeldatei tragen, und der
@@ -2690,7 +2703,7 @@ try {
 </script>
 <script type="module">
 import { SB_URL, SB_ANON } from './config.js';
-  import { initApp } from './app.js?v=20261125-29';
+  import { initApp } from './app.js?v=20261201-1';
 
 const { createClient } = window.supabase;
 const signalLayerEmbeddedAuth = window.parent !== window;

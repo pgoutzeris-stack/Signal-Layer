@@ -244,7 +244,11 @@ test("Bildvorlagen zeigen ein echtes lokales Motiv in jeder Vorschau", () => {
 
 test("Sales heisst Ansprache", () => {
   const frontend = readFileSync(new URL("../app.js", import.meta.url), "utf8");
-  assert.match(frontend, /"Ansprache erstellen"/);
+  assert.match(frontend, />Ansprache erstellen</);
+  // Sales bietet nach dem Klick die Wahl: Memo oder LinkedIn-Asset zum selben Signal.
+  assert.match(frontend, /data-asset-wahl/);
+  assert.match(frontend, /data-asset-studio="memo" data-article-id/);
+  assert.match(frontend, /data-asset-studio="linkedin" data-article-id/);
   assert.doesNotMatch(frontend, /Entscheidervorlage/);
   assert.doesNotMatch(studio, /Entscheidervorlage/);
   assert.match(studio, /isMemo \? "Ansprache"/);
@@ -3205,8 +3209,8 @@ test("Memo-Motive haben das Platzhalter-Seitenverhältnis und recherchierte Foto
   assert.match(memoTpl, /\.em-pot img\s*\{[^}]*object-fit:\s*cover/);
   // Neues Verhalten braucht frische Dateien, sonst zeigt der Browser die alten.
   const studioVersion = /asset-studio\.js\?v=([0-9-]+)/.exec(appJs)?.[1] || "";
-  assert.equal(studioVersion, "20261125-29");
-  assert.match(indexHtml, /app\.js\?v=20261125-29/);
+  assert.equal(studioVersion, "20261201-1");
+  assert.match(indexHtml, /app\.js\?v=20261201-1/);
   assert.match(studio, /asset-templates\.js\?v=20260824-0305/);
   assert.match(studio, /image_uploads: isMemo \? state\.formImages/);
   assert.match(studio, /KI sucht Bilder & Logos/);

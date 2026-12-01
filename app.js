@@ -8,16 +8,16 @@ import { deriveSimpleHeaderState, simpleProgressCounts, simpleRunErrorPresentati
 import { advancedVersionLabel, simpleVersionDateLabel } from "./simple-view-state.mjs?v=20261013-5";
 import { ROOTS_PARENT_ORIGINS, externalUrlFromValue, hasExternalSource, parentOriginCandidates } from "./external-links.mjs?v=20260824-0305";
 import { paywallPillHtml } from "./paywall-pill.mjs?v=20260930-1";
-import { activateSimpleMode, deactivateSimpleMode, initSimpleMode, renderSimpleSettings, showSimpleView } from "./simple-mode.js?v=20261125-29";
+import { activateSimpleMode, deactivateSimpleMode, initSimpleMode, renderSimpleSettings, showSimpleView } from "./simple-mode.js?v=20261201-1";
 import { articleDisplayTitle, articleOriginalTitle } from "./article-title.mjs?v=20260930-1";
 // Das Asset-Studio legt sich als eigenes Overlay über das Artikel-Popup und
 // bekommt alles Nötige übergeben, damit es keine App-Interna anfassen muss.
-import { openAssetStudio, closeAssetStudio, laufendeEntwuerfeWiederherstellen } from "./asset-studio.js?v=20261125-29";
-import { fehlerKlartext } from "./fehler-klartext.mjs?v=20261125-29";
-import { openManualSignal } from "./manual-signal.js?v=20261125-29";
-import { initPerformanceDashboard } from "./dashboard-insights.js?v=20261125-29";
+import { openAssetStudio, closeAssetStudio, laufendeEntwuerfeWiederherstellen } from "./asset-studio.js?v=20261201-1";
+import { fehlerKlartext } from "./fehler-klartext.mjs?v=20261201-1";
+import { openManualSignal } from "./manual-signal.js?v=20261201-1";
+import { initPerformanceDashboard } from "./dashboard-insights.js?v=20261201-1";
 import { paintArticleAuthors, paintAssetAuthors } from "./asset-authors.mjs?v=20260830-1705";
-import { beiSignalFilter, initContentListe, signalPasst, zeigeContent } from "./content-liste.mjs?v=20261125-29";
+import { beiSignalFilter, initContentListe, signalPasst, zeigeContent } from "./content-liste.mjs?v=20261201-1";
 
 let sb = null;
 let sources = [];
@@ -2881,11 +2881,19 @@ async function openArticleDetail(articleId, { action = detailActionForMode() } =
         ${article.matched_offering ? `<div class="decision-block decision-block--offering"><span class="decision-label">Passende ROOTS-Leistung</span><div class="offering-match"><span class="offering-match-name">${escapeHtml(article.matched_offering)}</span><div class="offering-match-dock"><span>So kann ROOTS andocken</span><p class="offering-match-reasoning">${escapeText(article.matched_offering_reasoning || "")}</p></div></div></div>` : ""}
         ${action === "get_simple_article_detail" ? `<div class="decision-block decision-block--asset">
           <span class="decision-label">${salesPerspective ? "Ansprache" : "LinkedIn-Asset"}</span>
-          <button type="button" class="asset-launch" data-asset-studio="${salesPerspective ? "memo" : "linkedin"}" data-article-id="${escapeHtml(article.id || articleId)}">
-            <span class="asset-launch-icon"><i class="fa-solid ${salesPerspective ? "fa-comments" : "fa-pen-nib"}"></i></span>
-            <span class="asset-launch-text">${salesPerspective ? "Ansprache erstellen" : "LinkedIn-Asset erstellen"}</span>
-            <i class="fa-solid fa-arrow-right asset-launch-arrow"></i>
+          ${salesPerspective ? `<button type="button" class="asset-launch" data-asset-wahl aria-expanded="false">
+            <span class="asset-launch-icon"><i class="fa-solid fa-comments"></i></span>
+            <span class="asset-launch-text">Ansprache erstellen</span>
+            <i class="fa-solid fa-chevron-down asset-launch-arrow"></i>
           </button>
+          <div class="asset-wahl" hidden>
+            <button type="button" class="asset-wahl-option" data-asset-studio="memo" data-article-id="${escapeHtml(article.id || articleId)}"><i class="fa-solid fa-file-lines"></i><span>Executive Memo</span></button>
+            <button type="button" class="asset-wahl-option" data-asset-studio="linkedin" data-article-id="${escapeHtml(article.id || articleId)}"><i class="fa-brands fa-linkedin"></i><span>LinkedIn-Asset</span></button>
+          </div>` : `<button type="button" class="asset-launch" data-asset-studio="linkedin" data-article-id="${escapeHtml(article.id || articleId)}">
+            <span class="asset-launch-icon"><i class="fa-solid fa-pen-nib"></i></span>
+            <span class="asset-launch-text">LinkedIn-Asset erstellen</span>
+            <i class="fa-solid fa-arrow-right asset-launch-arrow"></i>
+          </button>`}
         </div>` : ""}
         <div class="decision-block" data-article-authors hidden></div>
         <div class="decision-block">
@@ -4828,6 +4836,17 @@ function bindUi() {
   els.articleDetailModal.addEventListener("click", (event) => {
     // Muss vor der Schließen-Prüfung stehen, sonst räumt der Backdrop-Zweig das
     // Popup weg, sobald das Studio davor liegt.
+    const wahlButton = event.target.closest("[data-asset-wahl]");
+    if (wahlButton) {
+      event.preventDefault();
+      event.stopPropagation();
+      const wahl = wahlButton.nextElementSibling;
+      const offen = wahl?.hidden;
+      if (wahl) wahl.hidden = !offen;
+      wahlButton.setAttribute("aria-expanded", String(Boolean(offen)));
+      wahlButton.classList.toggle("is-offen", Boolean(offen));
+      return;
+    }
     const studioButton = event.target.closest("[data-asset-studio]");
     if (studioButton) {
       event.preventDefault();

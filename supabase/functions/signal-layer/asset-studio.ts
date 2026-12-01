@@ -3257,6 +3257,9 @@ function linkedinPrompt(
     answers.cta
       ? `Handlungsaufruf, verbindlich: ${answers.cta}`
       : "Handlungsaufruf: formuliere ihn selbst, sachlich und ohne Werbeton.",
+    String(signal.lane || "") === "sales"
+      ? "Anlass ist ein Sales-Signal. Der Beitrag ordnet den Anlass fachlich für Marketingentscheider ein. Er spricht das genannte Unternehmen nicht direkt an, macht kein Angebot und bewertet dessen Entscheidungen nicht abwertend."
+      : "",
     answers.sources
       ? `Quellen, die genannt werden sollen: ${answers.sources}`
       : privat
