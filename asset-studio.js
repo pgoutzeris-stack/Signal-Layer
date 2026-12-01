@@ -3283,7 +3283,7 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
       ? `<span class="as-linkedin-avatar as-linkedin-avatar--person as-linkedin-avatar--ini">${esc(initialen)}</span>`
       : `<span class="as-linkedin-avatar${avatarKlasse}"><img src="${attr(logo)}" alt="" referrerpolicy="no-referrer"></span>`;
     const tonPill = state.assetId
-      ? `<span class="as-knopfgruppe"><button type="button" class="as-info-knopf" data-act="caption-info" title="Infos zur Caption" aria-label="Infos zur Caption"><i class="fa-solid fa-circle-info"></i></button></span>`
+      ? `<span class="as-knopfgruppe"><button type="button" class="as-info-knopf" data-act="copy-post" title="Für LinkedIn kopieren" aria-label="Caption für LinkedIn kopieren"><i class="fa-regular fa-copy"></i></button><button type="button" class="as-info-knopf" data-act="caption-info" title="Infos zur Caption" aria-label="Infos zur Caption"><i class="fa-solid fa-circle-info"></i></button></span>`
       : "";
     const bildKnopf = privat && state.assetId && state.answers.asset_type !== "carousel"
       ? (privatBildSrc() ? '<span class="as-knopfgruppe as-knopfgruppe--bild"><button type="button" class="as-info-knopf" data-act="bild-info" title="Infos zum Visual" aria-label="Infos zum Visual"><i class="fa-solid fa-circle-info"></i></button></span>' : "")
@@ -9578,12 +9578,34 @@ ${stages}${post}
     }
   }
 
+  /**
+   * Caption so, wie LinkedIn sie braucht: reiner Text, Fett als Unicode,
+   * keine Markdown-Reste, Absaetze mit genau einer Leerzeile, keine
+   * unsichtbaren Zeichen und kein Leerraum am Zeilenende.
+   */
+  function linkedinFertig(roh) {
+    let text = sterneZuFett(String(roh || ""))
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\u200B-\u200D\u2060\uFEFF]/g, "")
+      .replace(/\u00A0/g, " ")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/?(?:b|strong|i|em|u|p|div|span)[^>]*>/gi, "")
+      .replace(/^#{1,6}\s+/gm, "")
+      .replace(/^\s*[-*]\s+/gm, "• ")
+      .replace(/__([^_\n]+)__/g, (_, inhalt) => fmtText(inhalt, "fett"))
+      .replace(/[ \t]+$/gm, "")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+    return text.normalize("NFC").slice(0, 3000);
+  }
+
   async function copyPost() {
-    const text = String(state.postText || "");
+    const text = linkedinFertig(state.postText);
     if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
       showSaveHint("Caption kopiert.");
+      notify?.("Caption für LinkedIn kopiert.");
     } catch (_) {
       // Ohne Zwischenablage-Recht ueber ein kurzes, unsichtbares Feld.
       const feld = document.createElement("textarea");
