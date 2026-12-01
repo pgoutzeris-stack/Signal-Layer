@@ -338,6 +338,7 @@ import {
 // ---------------------------------------------------------------------------
 const ALLOWED_ORIGINS = new Set([
   "https://pgoutzeris-stack.github.io",
+  "https://roots-intranet.app",
   "http://localhost",
   "http://localhost:3000",
   "http://localhost:5173",
