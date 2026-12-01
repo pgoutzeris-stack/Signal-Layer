@@ -9072,9 +9072,13 @@ Deno.serve(async (req: Request) => {
         const verlauf = kiVerlauf(kcPayload.ki_chat);
         const caption = String(body.caption ?? kcPayload.post_text ?? "").slice(0, KI_CAPTION_MAX + 500);
         const modell = kiChatModell(body.modell);
+        // Der Editor schreibt im aktuellen Tone of Voice der Person. Die beim
+        // Erzeugen eingefrorene Fassung gilt nur, wenn keiner mehr hinterlegt ist.
+        const kcTon = (kcAsset.created_by ? await assetToneOfVoice(String(kcAsset.created_by)).catch(() => "") : "")
+          || String(kcAnswers.tone_of_voice || "");
         const { system, prompt } = kiChatPrompt({
           ziel, signal: (kcSignal || {}) as Record<string, unknown>, artikel: (kcArtikel || {}) as Record<string, unknown>,
-          antworten: kcAnswers, toneOfVoice: String(kcAnswers.tone_of_voice || ""),
+          antworten: kcAnswers, toneOfVoice: kcTon,
           caption, captionOriginal: String(kcPayload.post_text_original || ""),
           bildAuftrag: String(kcMeta.auftrag || ""), bildStil: String(kcMeta.stil || ""),
           bildVorhanden: kcSlides[0]?.variant === "KI" && Boolean(kcSlides[0]?.ki_layout),
@@ -9107,7 +9111,7 @@ Deno.serve(async (req: Request) => {
         // Einstellungen der Person zeigt das System selbst, im genauen Wortlaut.
         let karte: Record<string, unknown> | null = null;
         if (ergebnis.zeige === "tone_of_voice") {
-          karte = { art: "tone_of_voice", titel: "Tone of Voice", text: String(kcAnswers.tone_of_voice || "") || "Für diesen Entwurf war kein Tone of Voice hinterlegt." };
+          karte = { art: "tone_of_voice", titel: "Tone of Voice", text: kcTon || "Für diesen Entwurf war kein Tone of Voice hinterlegt." };
         } else if (ergebnis.zeige === "bildstil") {
           const { stile } = await bildStile();
           const stilId = String(kcSlides[0]?.ki_bild_stil || "") || await gewaehlterBildStil(String(kcAsset.created_by || ""));
