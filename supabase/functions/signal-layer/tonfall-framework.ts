@@ -1,0 +1,213 @@
+// Tonfall-Framework: Stimme fest, Form beweglich.
+//
+// Ein Tone of Voice, der Hook, Zwischenfrage, drei Gruende und Lehre als
+// Abfolge beschreibt, liest ein Modell als Bauplan und liefert jedes Mal
+// denselben Post. Das Framework trennt deshalb drei Stufen:
+//   FEST     gilt immer (steht im Tone of Voice)
+//   TENDENZ  der Server zieht je Entwurf eine Auspraegung (Variationskarte)
+//   FREI     Satzbau und Wortwahl, mit Spuren aus den eigenen Posts
+// Danach prueft eine Musterliste die Caption auf typische KI-Bauarten, und
+// nur die betroffenen Stellen werden neu geschrieben.
+//
+// Aktiv nur fuer Personen mit signal_layer.user_asset_settings.tonfall_framework.
+
+export type TonfallFramework = {
+  /** Je Merkmal die moeglichen Auspraegungen; Wiederholungen gewichten. */
+  karte: Record<string, string[]>;
+  /** Wie viele TENDENZ-Vorgaben das Modell begruendet verlassen darf. */
+  spielraum: number;
+  /** Eigenheiten aus echten Posts der Person, als Bauart, nicht als Zitat. */
+  spuren: string[];
+  /** Caption nach dem Schreiben auf KI-Bauarten pruefen und reparieren. */
+  pruefung: boolean;
+};
+
+export type TonfallKarte = Record<string, string>;
+
+/** Was das Modell zu jeder Auspraegung liest. */
+export const KARTEN_TEXTE: Record<string, Record<string, string>> = {
+  hook: {
+    behauptung: "Einstieg: eine zugespitzte Behauptung, gern mit kurzem Nachsatz.",
+    frage: "Einstieg: eine Frage, die zwei Dinge zusammenbringt, die nicht zusammengehören.",
+    kennzahl: "Einstieg: die stärkste belegte Zahl als ganzer Satz. Gibt der Artikel keine her, nimm eine Behauptung.",
+    szene: "Einstieg: eine konkrete Situation aus dem Artikel, in der man sich wiederfindet.",
+  },
+  gliederung: {
+    nummeriert: "Gründe: als fett nummerierte Zwischenzeilen. Die Zwischenzeilen haben verschiedene Satzbauten und verschiedene Längen.",
+    aufzaehlung: "Gründe: als kurze Aufzählung mit •, eingeleitet von einem eigenen Satz.",
+    fliesstext: "Gründe: im Fließtext, ohne Nummern und ohne Aufzählung. Zwei bis drei Absätze, die aufeinander aufbauen.",
+  },
+  zwischenfrage: {
+    ja: "Eine fette Zwischenfrage leitet zu den Gründen über.",
+    nein: "Keine Zwischenfrage. Der Übergang zu den Gründen ist ein normaler Satz.",
+  },
+  schluss: {
+    setzung: "Schluss: eine Setzung als Folgerung für die Markenführung, ohne Etikett wie „Die Lehre:“.",
+    ausblick: "Schluss: ein Ausblick, wie es weitergeht, nüchtern und offen.",
+    frage: "Schluss: eine offene Frage an die Leser, die sich aus dem Fall ergibt.",
+  },
+  kontrast: {
+    ja: "Ein Kontrast mit konkretem Inhalt ist in diesem Post erlaubt, höchstens einer.",
+    nein: "Kein Kontrast nach dem Muster „nicht X, sondern Y“ in diesem Post.",
+  },
+};
+
+const MERKMALE = Object.keys(KARTEN_TEXTE);
+
+export function normalizeTonfallFramework(roh: unknown): TonfallFramework | null {
+  if (!roh || typeof roh !== "object" || Array.isArray(roh)) return null;
+  const q = roh as Record<string, unknown>;
+  const kartenRoh = (q.karte && typeof q.karte === "object" ? q.karte : {}) as Record<string, unknown>;
+  const karte: Record<string, string[]> = {};
+  for (const merkmal of MERKMALE) {
+    const werte = Array.isArray(kartenRoh[merkmal]) ? kartenRoh[merkmal] as unknown[] : [];
+    const gueltig = werte.map(String).filter((w) => w in KARTEN_TEXTE[merkmal]);
+    if (gueltig.length) karte[merkmal] = gueltig.slice(0, 12);
+  }
+  if (!Object.keys(karte).length) return null;
+  return {
+    karte,
+    spielraum: Math.max(0, Math.min(3, Math.round(Number(q.spielraum ?? 2)) || 0)),
+    spuren: (Array.isArray(q.spuren) ? q.spuren : []).map((s) => String(s ?? "").trim().slice(0, 300)).filter(Boolean).slice(0, 12),
+    pruefung: q.pruefung !== false,
+  };
+}
+
+/** Zieht je Merkmal eine Auspraegung. Der Zufall kommt von aussen, damit Tests ihn festlegen. */
+export function ziehTonfallKarte(fw: TonfallFramework, zufall: () => number = Math.random): TonfallKarte {
+  const karte: TonfallKarte = {};
+  for (const [merkmal, werte] of Object.entries(fw.karte)) {
+    karte[merkmal] = werte[Math.min(werte.length - 1, Math.floor(zufall() * werte.length))];
+  }
+  return karte;
+}
+
+/** Zwei Spuren je Post, nie dieselben in fester Reihenfolge. */
+export function ziehSpuren(spuren: string[], zufall: () => number = Math.random, n = 2): string[] {
+  const pool = [...spuren];
+  const out: string[] = [];
+  while (pool.length && out.length < n) out.push(pool.splice(Math.floor(zufall() * pool.length), 1)[0]);
+  return out;
+}
+
+export function tonfallKartenBlock(karte: TonfallKarte, spuren: string[], spielraum: number): string {
+  const vorgaben = Object.entries(karte).map(([m, w]) => `- ${KARTEN_TEXTE[m]?.[w] || ""}`).filter((z) => z.length > 2);
+  return `<variationskarte>
+Für DIESEN Post gezogen. Sie hat Vorrang vor Aufbau-Mustern im Tonfall, nicht vor festen Regeln (Fakten, Form, Wortverbote).
+${vorgaben.join("\n")}
+Spielraum: Du darfst höchstens ${spielraum} dieser Vorgaben verlassen, wenn das Signal es klar nahelegt, etwa eine Personalie ohne drei Gründe.
+</variationskarte>
+<menschlich>
+Schreib wie die Person selbst, nicht wie ein Bericht über den Artikel.
+- Satzlängen mischen: mindestens ein Satz unter sechs Wörtern, mindestens einer über 25 Wörtern. Keine zwei Absätze mit derselben Bauart.
+- Eine eigene Einordnung der Person gehört hinein, ein Satz, der sagt, was sie davon hält.
+- Handelnde vorn: Menschen und Firmen tun etwas. Plattformen, Daten und Momente „liefern“ oder „prägen“ nichts.
+- Die Quelle läuft im Satz mit („laut …“, „wie … berichtet“), kein eigener Quellensatz.
+- Höchstens ein Merksatz nach dem Muster „Wer X, Y“. Kein Doppelpunkt vor einer Pointe, kein Etikett wie „Die Lehre für …:“.
+- Kein Satz, der den Hook wiederholt.
+${spuren.length ? `- Eigenheiten der Person, in diesem Post ein oder zwei davon, als Bauart, nicht wörtlich:\n${spuren.map((s) => `  • ${s}`).join("\n")}` : ""}
+</menschlich>`;
+}
+
+// ---------------------------------------------------------------------------
+// Pruefung nach dem Schreiben
+// ---------------------------------------------------------------------------
+
+/** Unicode-Fett (mathematisch) zurueck in normale Buchstaben, damit Muster greifen. */
+export function ohneUnicodeFett(text: string): string {
+  return Array.from(String(text || "")).map((z) => {
+    const c = z.codePointAt(0) || 0;
+    if (c >= 0x1D5D4 && c <= 0x1D5ED) return String.fromCharCode(65 + c - 0x1D5D4);
+    if (c >= 0x1D5EE && c <= 0x1D607) return String.fromCharCode(97 + c - 0x1D5EE);
+    if (c >= 0x1D7EC && c <= 0x1D7F5) return String.fromCharCode(48 + c - 0x1D7EC);
+    return z;
+  }).join("").normalize("NFC");
+}
+
+const FLOSKELN = [
+  /dort,? wo (?:die )?(?:entscheidung|reise|kaufentscheidung)\w* beginnt/i,
+  /\bspielt eine (?:zentrale|entscheidende|wichtige) rolle/i,
+  /\bmarkiert einen wendepunkt/i,
+  /\b(?:unterstreicht|verdeutlicht|zeigt eindrucksvoll)\b/i,
+  /\bin zeiten von\b/i,
+  /\bmehr denn je\b/i,
+  /\bganzheitlich|synergie|game.?changer|disruptiv|quantensprung|mehrwert schaff/i,
+];
+
+/** Liefert Befunde in Klartext. Leere Liste heisst: nichts gefunden. */
+export function captionSlopBefunde(caption: string): string[] {
+  const text = ohneUnicodeFett(caption);
+  const befunde: string[] = [];
+  const saetze = text.split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
+
+  const wer = text.match(/(?:^|[.:!?]\s+|\n)Wer\s[^,.\n]{3,80},\s/g) || [];
+  if (wer.length > 1) befunde.push(`Mehr als ein Merksatz nach dem Muster „Wer X, Y“ (${wer.length}). Einen davon als normalen Satz mit Handelnden schreiben.`);
+
+  if (/(?:^|\n)\s*(?:Die|Der|Das)\s(?:Lehre|Fazit|Erkenntnis|Botschaft|Takeaway)[^:\n]{0,40}:/i.test(text)) {
+    befunde.push("Etikett mit Doppelpunkt vor der Pointe („Die Lehre …:“). Die Folgerung als ganzen Satz schreiben.");
+  }
+  const doppelpunktPointe = saetze.filter((s) => /^[A-ZÄÖÜ][^:]{2,40}:\s+[a-zäöü]/.test(s) && !/^(?:Laut|Quelle)/.test(s));
+  if (doppelpunktPointe.length) befunde.push(`Doppelpunkt-Enthüllung: „${doppelpunktPointe[0].slice(0, 70)}“. Als normalen Satz schreiben.`);
+
+  const kontraste = (text.match(/\bnicht\b[^.!?\n]{1,80}\bsondern\b|\bund nicht\b[^.!?\n]{1,60}[.!?]/gi) || []).length;
+  if (kontraste > 1) befunde.push(`Mehr als ein Kontrast „nicht X, sondern Y“ (${kontraste}).`);
+
+  if (/[—–]/.test(text)) befunde.push("Gedankenstrich im Text. Durch Punkt, Komma oder Doppelpunkt ersetzen.");
+
+  // Nummerierte Zwischenzeilen mit gleichem Satzbau: Artikel + Nomen + Verb.
+  const zwischen = text.split("\n").map((z) => z.trim()).filter((z) => /^\d\.\s/.test(z)).map((z) => z.replace(/^\d\.\s*/, ""));
+  if (zwischen.length >= 3) {
+    // Alles Aussagesaetze mit Punkt und fast gleich lang: das ist der Maschinentakt.
+    const laengen = zwischen.map((z) => z.split(/\s+/).length);
+    if (zwischen.every((z) => /\.$/.test(z)) && Math.max(...laengen) - Math.min(...laengen) <= 1) {
+      befunde.push("Die nummerierten Zwischenzeilen haben denselben Satzbau und dieselbe Länge. Mindestens eine anders bauen (Frage, Fragment, Zahl, Name vorn).");
+    }
+  }
+
+  const quellenSatz = saetze.find((s) => /^Das (?:berichtet|meldet|schreibt)\s/.test(s));
+  if (quellenSatz) befunde.push(`Quelle als eigener Satz („${quellenSatz}“). In den vorigen Satz einbauen.`);
+
+  for (const re of FLOSKELN) {
+    const treffer = text.match(re);
+    if (treffer) befunde.push(`Floskel „${treffer[0]}“. Durch den konkreten Vorgang ersetzen.`);
+  }
+
+  // Satzrhythmus: alle Saetze mittellang.
+  const laenge = saetze.filter((s) => s.length > 3 && !/^\d\.\s/.test(s)).map((s) => s.split(/\s+/).length);
+  if (laenge.length >= 6 && !laenge.some((l) => l <= 6) ) befunde.push("Kein kurzer Satz unter sechs Wörtern. Den Rhythmus mischen.");
+  if (laenge.length >= 6 && !laenge.some((l) => l >= 22)) befunde.push("Kein langer Satz über 22 Wörtern. Den Rhythmus mischen.");
+
+  // Hook wiederholt: das Kernnomen der ersten Zeile taucht als Satzanfang wieder auf.
+  const ersteZeile = text.split("\n").find((z) => z.trim()) || "";
+  const hookWorte = ersteZeile.toLowerCase().match(/[a-zäöüß]{7,}/g) || [];
+  const rest = text.slice(text.indexOf(ersteZeile) + ersteZeile.length).toLowerCase();
+  const wiederholt = hookWorte.filter((w) => rest.includes(w));
+  if (hookWorte.length >= 2 && wiederholt.length >= 2 && wiederholt.length / hookWorte.length >= 0.6) {
+    befunde.push("Der Hook wird später fast wörtlich wiederholt. Die Wiederholung streichen oder neu fassen.");
+  }
+  return befunde;
+}
+
+export const CAPTION_REPARATUR_SCHEMA = {
+  type: "OBJECT",
+  required: ["post_text"],
+  properties: { post_text: { type: "STRING", description: "Die vollständige überarbeitete Caption." } },
+};
+
+export function buildCaptionReparaturPrompt(caption: string, befunde: string[], tonfall: string): string {
+  return `Überarbeite diese LinkedIn-Caption. Ändere nur die Stellen, die die Befunde betreffen. Alles andere bleibt Wort für Wort, auch Fettungen (Unicode-Fettschrift), Absätze, Zahlen, Namen und Quellen. Keine neuen Fakten.
+
+<befunde>
+${befunde.map((b) => `- ${b}`).join("\n")}
+</befunde>
+
+<tonfall>
+${tonfall.slice(0, 4000)}
+</tonfall>
+
+<caption>
+${caption}
+</caption>
+
+Antworte nur mit JSON: {"post_text": "..."}`;
+}

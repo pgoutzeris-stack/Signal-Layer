@@ -1,3 +1,4 @@
+import { KARTEN_TEXTE, tonfallKartenBlock } from "./tonfall-framework.ts";
 // ---------------------------------------------------------------------------
 // Asset Studio
 //
@@ -122,6 +123,12 @@ export type LinkedinAnswers = {
   tone_of_voice: string;
   /** Die eigenen Posts mit den meisten Impressions, als Schreibvorbild. */
   tone_vorbilder: string[];
+  /** Tonfall-Framework (nur Personen mit Freischaltung): beim Erzeugen
+   *  gezogene Variationskarte, Spuren und Spielraum. Der Server setzt sie. */
+  tonfall_karte?: Record<string, string>;
+  tonfall_spuren?: string[];
+  tonfall_spielraum?: number;
+  tonfall_pruefung?: boolean;
   /** Fuer wen das Asset entsteht. Steuert ROOTS-Rahmen und Fusszeile. */
   profile: "roots" | "private";
   /** Kennung der gewaehlten Design-Vorlage. */
@@ -1776,6 +1783,7 @@ export function normalizeAssetAnswers(kind: AssetKind, raw: unknown): AssetAnswe
       tone_of_voice: freeText(pick(source, "tone_of_voice", "tonfall"), TONE_OF_VOICE_LIMIT),
       tone_vorbilder: (Array.isArray(record(source).tone_vorbilder) ? record(source).tone_vorbilder as unknown[] : [])
         .map((eintrag) => String(eintrag ?? "").trim().slice(0, REFERENZ_POST_LIMIT)).filter(Boolean).slice(0, REFERENZ_VORBILDER),
+      ...tonfallAntworten(record(source)),
     };
   }
   const images = pick(source, "images", "bilder");
@@ -3051,6 +3059,20 @@ function applyLinkedinChrome(
 
 /** Die Caption ist Teil derselben Antwort. Je nach Wahl schreibt sie das
  *  Modell frei, im hinterlegten Tonfall, oder es uebernimmt den fertigen Text. */
+function tonfallAntworten(q: Record<string, unknown>): Partial<LinkedinAnswers> {
+  const karteRoh = q.tonfall_karte && typeof q.tonfall_karte === "object" ? q.tonfall_karte as Record<string, unknown> : null;
+  if (!karteRoh) return {};
+  const karte: Record<string, string> = {};
+  for (const [m, w] of Object.entries(karteRoh)) if (KARTEN_TEXTE[m]?.[String(w)]) karte[m] = String(w);
+  if (!Object.keys(karte).length) return {};
+  return {
+    tonfall_karte: karte,
+    tonfall_spuren: (Array.isArray(q.tonfall_spuren) ? q.tonfall_spuren : []).map((x) => String(x ?? "").slice(0, 300)).filter(Boolean).slice(0, 4),
+    tonfall_spielraum: Math.max(0, Math.min(3, Math.round(Number(q.tonfall_spielraum ?? 2)) || 0)),
+    tonfall_pruefung: q.tonfall_pruefung !== false,
+  };
+}
+
 function captionAuftrag(answers: LinkedinAnswers): string {
   if (answers.caption_mode === "custom" && answers.caption) {
     return `post_text ist vorgegeben und wird wortgleich uebernommen, ohne Kuerzung und ohne Umformulierung:\n${answers.caption}`;
@@ -3070,7 +3092,10 @@ function captionAuftrag(answers: LinkedinAnswers): string {
       "- Beispielsaetze im Tonfall zeigen die Bauart, sie werden nicht zitiert.",
       "- Fakten, Zahlen und Namen nur aus signal und artikel.",
     ].join("\n");
-    return `Caption im hinterlegten Tonfall schreiben. Der Tonfall gilt fuer post_text, nicht fuer die Slides:\n<tonfall>\n${answers.tone_of_voice}\n</tonfall>\n${anwendung}${vorbildBlock}`;
+    const karte = answers.tonfall_karte && Object.keys(answers.tonfall_karte).length
+      ? `\n${tonfallKartenBlock(answers.tonfall_karte, answers.tonfall_spuren || [], answers.tonfall_spielraum ?? 2)}`
+      : "";
+    return `Caption im hinterlegten Tonfall schreiben. Der Tonfall gilt fuer post_text, nicht fuer die Slides:\n<tonfall>\n${answers.tone_of_voice}\n</tonfall>\n${anwendung}${karte}${vorbildBlock}`;
   }
   return "Caption: sachlich, ohne Werbeton.";
 }
@@ -3288,7 +3313,7 @@ takeaway: nur bei Varianten, die es zeichnen (K, L, S, T). Sonst die Pointe ins 
 footer_left: unten links. ${privat ? `${absender ? `Immer „${absender}“` : "Immer"} oder die belegte Artikelquelle` : "Immer „ROOTS Consultants“ oder die belegte Artikelquelle"}. NIE den Zielkunden. Die Domain rechts ist fest.
 image_hint: das Bildmotiv in Worten, nur bei C, D und J.
 slot_a bis slot_center: nur bei Infografiken, die diese Slots zeichnen.
-post_text: die Caption des Beitrags, 90 bis 180 Wörter und höchstens 1300 Zeichen. Drei bis sechs kurze Absätze. Erste Zeile: konkrete, keyword-klare Aussage statt Teaserfloskel. Danach Einordnung und belegter Nutzen für Marketingentscheider. Letzter Absatz: genau eine natürliche Gesprächsfrage oder Handlungsaufforderung. Keine Ziffer und kein Zahlwort, die nicht im Artikel stehen.${carousel ? `
+post_text: die Caption des Beitrags, 90 bis 180 Wörter und höchstens 1300 Zeichen. Drei bis sechs kurze Absätze. Erste Zeile: konkrete, keyword-klare Aussage statt Teaserfloskel. Danach Einordnung und belegter Nutzen für Marketingentscheider. ${answers.caption_mode === "ai_tone" && answers.tone_of_voice ? "Aufbau, Einstieg und Schluss nach dem Tonfall." : "Letzter Absatz: genau eine natürliche Gesprächsfrage oder Handlungsaufforderung."} Keine Ziffer und kein Zahlwort, die nicht im Artikel stehen.${carousel ? `
 Der erste Slide setzt die These, die mittleren tragen je einen Gedanken, der letzte den Aufruf im sichtbaren Pointe-Feld der gewählten Variante.` : ""}
 </aufbau>
 ${SPRACHREGELN}

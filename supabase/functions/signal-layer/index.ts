@@ -3,6 +3,7 @@ import { baueDebugMail, baueDigest, type DigestSignal } from "./digest.ts";
 import { PERSON_RESEARCH_VERSION, PERSON_UNCERTAIN, PERSON_VERIFY_MODEL, PERSON_GOOGLE_MODEL, PersonUncertain, resolvePersonTarget, visiblePersonResearch, researchPerson, sourceUrl } from "./person-research.ts";
 import { assetUsageSummary } from "./asset-usage.ts";
 import { OPENAI_BILD_STANDARD, openaiBild, openaiBildKostenUsd } from "./openai-bild.ts";
+import { CAPTION_REPARATUR_SCHEMA, buildCaptionReparaturPrompt, captionSlopBefunde, normalizeTonfallFramework, ziehSpuren, ziehTonfallKarte, type TonfallFramework } from "./tonfall-framework.ts";
 import { KI_CAPTION_MAX, KI_CHAT_MODELLE, KI_CHAT_SCHEMA, KI_NACHRICHT_MAX, KI_VERDICHTEN_SCHEMA, KI_SCHRANKEN_ANZEIGE, kiSchrankeAnzeige, kiChatErgebnis, kiChatModell, kiChatPrompt, kiKontextFenster, kiVerdichtenPrompt, kiVerlauf, type KiZiel } from "./ki-editor.ts";
 import {
   BILDSTIL_BRIEF_MODELL, BILDSTIL_BRIEF_SCHEMA, MARKEN_CHECK_MODELL, MARKEN_CHECK_SCHEMA, markenCheckPrompt, privatBildAuftragAusBrief, privatBildBriefPrompt, BRIEF_MODI, BRIEF_STANDARD, type BriefModus,
@@ -561,6 +562,12 @@ async function assetToneOfVoice(userId: string): Promise<string> {
  * wer das Recht im Intranet-Admin-Center hat (app_settings.signal_layer_roots_assets).
  * Alle anderen posten ueber ihr Privatprofil mit eigenem Tonfall und Design.
  */
+async function tonfallFramework(userId: string): Promise<TonfallFramework | null> {
+  const { data } = await getAdminClient().schema("signal_layer")
+    .from("user_asset_settings").select("tonfall_framework").eq("user_id", userId).maybeSingle();
+  return normalizeTonfallFramework((data as Record<string, unknown> | null)?.tonfall_framework);
+}
+
 async function darfRootsAssets(userId: string | null | undefined): Promise<boolean> {
   if (!userId) return false;
   const { data, error } = await getAdminClient().schema("users")
@@ -8135,6 +8142,43 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
       return;
     }
 
+    // Tonfall-Framework: die Caption auf KI-Bauarten pruefen und nur die
+    // betroffenen Stellen neu schreiben. Ein Fehlschlag laesst den Entwurf stehen.
+    const tonAntworten = assetKind === "linkedin" ? assetAnswers as LinkedinAnswers : null;
+    if (
+      tonAntworten?.tonfall_pruefung && tonAntworten.caption_mode === "ai_tone" && payload
+      && !runLog.some((e) => String(e.event || "") === "tonfall_pruefung")
+      && assetPhaseRemainingMs(isolateStartedAt) > 45_000
+    ) {
+      const caption = String((payload as Record<string, unknown>).post_text || "");
+      const befunde = captionSlopBefunde(caption);
+      loggen("tonfall_pruefung", { n: befunde.length, befunde: befunde.slice(0, 8) });
+      if (befunde.length) {
+        try {
+          const schluessel = await modelApiKey(assetModel);
+          const antwort = await callJsonModel({
+            model: assetModel, apiKey: schluessel, prompt: buildCaptionReparaturPrompt(caption, befunde, tonAntworten.tone_of_voice),
+            schema: CAPTION_REPARATUR_SCHEMA, maxOutputTokens: 3_000, temperature: 0.5,
+            thinkingLevel: "low", reasoningEffort: "low", attempts: 1,
+            timeoutMs: Math.min(90_000, assetPhaseRemainingMs(isolateStartedAt) - 20_000),
+          });
+          const repKosten = await recordStandaloneAiUsage("asset_tonfall_reparatur", assetModel, antwort.ok ? "success" : "error", { ...antwort.usage, assetId });
+          let neu = "";
+          try { neu = String((JSON.parse(antwort.text.replace(/^```(?:json)?\s*|\s*```$/g, "")) as Record<string, unknown>).post_text || ""); } catch { neu = ""; }
+          neu = sterneZuFett(fettUmlauteNormal(neu.trim())).slice(0, 3_000);
+          const rest = neu ? captionSlopBefunde(neu) : befunde;
+          if (neu && rest.length < befunde.length) {
+            (payload as Record<string, unknown>).post_text = neu;
+            loggen("tonfall_repariert", { vorher: befunde.length, nachher: rest.length, kosten_eur: repKosten });
+          } else {
+            loggen("tonfall_unveraendert", { grund: antwort.ok ? "nicht besser" : antwort.error.slice(0, 160) });
+          }
+        } catch (fehler) {
+          loggen("tonfall_unveraendert", { grund: String(fehler).slice(0, 160) });
+        }
+      }
+    }
+
     await abschnitt("fuellen");
     await halte(ASSET_STAGE_HOLD_MS);
     loggen("done", { tokens: result.usage.total });
@@ -14264,6 +14308,15 @@ Deno.serve(async (req: Request) => {
           linkedinAnswers.tone_vorbilder = linkedinAnswers.caption_mode === "ai_tone" && auth?.userId
             ? await referenzVorbilder(auth.userId)
             : [];
+          // Tonfall-Framework, nur fuer freigeschaltete Personen: Karte und
+          // Spuren werden jetzt gezogen und mit dem Auftrag eingefroren.
+          const tonFw = linkedinAnswers.caption_mode === "ai_tone" && auth?.userId ? await tonfallFramework(auth.userId) : null;
+          if (tonFw) {
+            linkedinAnswers.tonfall_karte = ziehTonfallKarte(tonFw);
+            linkedinAnswers.tonfall_spuren = ziehSpuren(tonFw.spuren);
+            linkedinAnswers.tonfall_spielraum = tonFw.spielraum;
+            linkedinAnswers.tonfall_pruefung = tonFw.pruefung;
+          }
           if (linkedinAnswers.caption_mode === "custom" && !linkedinAnswers.caption) {
             return errorResponse(origin, "Für eine selbst geschriebene Caption fehlt der Text.");
           }
