@@ -8,16 +8,16 @@ import { deriveSimpleHeaderState, simpleProgressCounts, simpleRunErrorPresentati
 import { advancedVersionLabel, simpleVersionDateLabel } from "./simple-view-state.mjs?v=20261013-5";
 import { ROOTS_PARENT_ORIGINS, externalUrlFromValue, hasExternalSource, parentOriginCandidates } from "./external-links.mjs?v=20261201-domain";
 import { paywallPillHtml } from "./paywall-pill.mjs?v=20260930-1";
-import { activateSimpleMode, deactivateSimpleMode, initSimpleMode, renderSimpleSettings, showSimpleView } from "./simple-mode.js?v=20261202-4";
+import { activateSimpleMode, deactivateSimpleMode, initSimpleMode, renderSimpleSettings, showSimpleView } from "./simple-mode.js?v=20261202-5";
 import { articleDisplayTitle, articleOriginalTitle } from "./article-title.mjs?v=20260930-1";
 // Das Asset-Studio legt sich als eigenes Overlay über das Artikel-Popup und
 // bekommt alles Nötige übergeben, damit es keine App-Interna anfassen muss.
-import { openAssetStudio, closeAssetStudio, laufendeEntwuerfeWiederherstellen } from "./asset-studio.js?v=20261202-4";
-import { fehlerKlartext } from "./fehler-klartext.mjs?v=20261202-4";
-import { openManualSignal } from "./manual-signal.js?v=20261202-4";
-import { initPerformanceDashboard } from "./dashboard-insights.js?v=20261202-4";
+import { openAssetStudio, closeAssetStudio, laufendeEntwuerfeWiederherstellen } from "./asset-studio.js?v=20261202-5";
+import { fehlerKlartext } from "./fehler-klartext.mjs?v=20261202-5";
+import { openManualSignal } from "./manual-signal.js?v=20261202-5";
+import { initPerformanceDashboard } from "./dashboard-insights.js?v=20261202-5";
 import { paintArticleAuthors, paintAssetAuthors } from "./asset-authors.mjs?v=20260830-1705";
-import { beiSignalFilter, initContentListe, signalPasst, zeigeContent } from "./content-liste.mjs?v=20261202-4";
+import { beiSignalFilter, initContentListe, signalPasst, zeigeContent } from "./content-liste.mjs?v=20261202-5";
 
 let sb = null;
 let sources = [];
@@ -348,6 +348,8 @@ function cacheEls() {
   els.captionMax = document.getElementById("caption-regeln-max");
   els.captionSprache = document.getElementById("caption-regeln-sprache");
   els.captionFett = document.getElementById("caption-regeln-fett");
+  els.captionTagsMin = document.getElementById("caption-regeln-tags-min");
+  els.captionTagsMax = document.getElementById("caption-regeln-tags-max");
   els.tonfallRahmen = document.getElementById("tonfall-rahmen-inhalt");
   els.tonfallRahmenStatus = document.getElementById("tonfall-rahmen-status");
   els.tonfallAufbau = document.getElementById("tonfall-aufbau-inhalt");
@@ -2215,9 +2217,14 @@ function zeigeTonEinstellungen(res) {
   const tone = String(res?.tone_of_voice || "");
   els.toneInput.value = tone;
   if (els.linkedinRegelnInput) els.linkedinRegelnInput.value = String(res?.linkedin_regeln || "");
+  // Wirksame Werte zeigen, auch wenn nichts Eigenes hinterlegt ist: leere
+  // Felder sahen aus wie vergessen.
   const regeln = res?.caption_regeln || null;
-  if (els.captionMin) els.captionMin.value = regeln?.zeichen_min ? String(regeln.zeichen_min) : "";
-  if (els.captionMax) els.captionMax.value = regeln ? String(regeln.zeichen_max) : "";
+  if (els.captionMin) els.captionMin.value = String(regeln?.zeichen_min || 0);
+  if (els.captionMax) els.captionMax.value = String(regeln?.zeichen_max || 1300);
+  const tagMax = regeln?.hashtags_max;
+  if (els.captionTagsMin) els.captionTagsMin.value = tagMax === null || tagMax === undefined ? "" : String(regeln.hashtags_min || 0);
+  if (els.captionTagsMax) els.captionTagsMax.value = tagMax === null || tagMax === undefined ? "" : String(tagMax);
   if (els.captionSprache) els.captionSprache.value = regeln?.sprache || "de";
   if (els.captionFett) els.captionFett.value = regeln && regeln.fett === false ? "nein" : "ja";
   if (els.toneStatus) els.toneStatus.textContent = tone.trim() ? "" : "Noch nicht hinterlegt";
@@ -2235,7 +2242,10 @@ function renderTonfallAufbau(res) {
   const regeln = String(res?.linkedin_regeln || "");
   const c = res?.caption_regeln || null;
   const laenge = c ? (c.zeichen_min ? `${zahl(c.zeichen_min)} bis ${zahl(c.zeichen_max)} Zeichen` : `bis ${zahl(c.zeichen_max)} Zeichen`) : "bis 1.300 Zeichen";
-  const caption = [laenge, SPRACHE_KURZ[c?.sprache || "de"] || "Deutsch", c && c.fett === false ? "reiner Text" : "Fettungen erlaubt"].join(" · ");
+  const tags = c && c.hashtags_max !== null && c.hashtags_max !== undefined
+    ? (c.hashtags_max === 0 ? "keine Hashtags" : `${c.hashtags_min && c.hashtags_min !== c.hashtags_max ? `${c.hashtags_min} bis ${c.hashtags_max}` : c.hashtags_max} Hashtags`)
+    : "";
+  const caption = [laenge, SPRACHE_KURZ[c?.sprache || "de"] || "Deutsch", c && c.fett === false ? "reiner Text" : "Fettungen erlaubt", tags].filter(Boolean).join(" · ");
   const fw = res?.tonfall_framework;
   const a = res?.aufbau || {};
   const vorbilder = Number(a.vorbilder || 0);
@@ -2267,8 +2277,11 @@ function captionRegelnAusFormular() {
   const max = Number(els.captionMax?.value || 0);
   const sprache = els.captionSprache?.value || "de";
   const fett = els.captionFett?.value !== "nein";
-  if (!min && !max && sprache === "de" && fett) return null;
-  return { zeichen_min: min, zeichen_max: max || 1300, sprache, fett };
+  const tagMaxText = String(els.captionTagsMax?.value ?? "").trim();
+  const tagMax = tagMaxText === "" ? null : Number(tagMaxText);
+  const tagMin = tagMax === null ? null : Number(els.captionTagsMin?.value || 0);
+  if (!min && (!max || max === 1300) && sprache === "de" && fett && tagMax === null) return null;
+  return { zeichen_min: min, zeichen_max: max || 1300, sprache, fett, hashtags_min: tagMin, hashtags_max: tagMax };
 }
 
 async function loadToneOfVoice(force = false) {

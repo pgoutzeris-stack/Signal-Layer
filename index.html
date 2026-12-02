@@ -2605,6 +2605,8 @@
                 <label>bis<input class="modern-input" type="number" id="caption-regeln-max" min="300" max="3000" step="50" placeholder="1300"></label>
                 <label>Sprache<select class="modern-input" id="caption-regeln-sprache"><option value="de">Deutsch</option><option value="en">Englisch</option><option value="en_dach">Englisch, Deutsch bei DACH-Themen</option></select></label>
                 <label>Formatierung<select class="modern-input" id="caption-regeln-fett"><option value="ja">Fettungen erlaubt</option><option value="nein">Nur Klartext</option></select></label>
+                <label>Hashtags von<input class="modern-input" type="number" id="caption-regeln-tags-min" min="0" max="10" step="1" placeholder="0"></label>
+                <label>Hashtags bis<input class="modern-input" type="number" id="caption-regeln-tags-max" min="0" max="10" step="1" placeholder="keine Vorgabe"></label>
               </fieldset>
               <div class="tone-editor-bar">
                 <span id="tone-of-voice-status"></span>
@@ -2729,7 +2731,7 @@ try {
 </script>
 <script type="module">
 import { SB_URL, SB_ANON } from './config.js';
-  import { initApp } from './app.js?v=20261202-4';
+  import { initApp } from './app.js?v=20261202-5';
 
 const { createClient } = window.supabase;
 const signalLayerEmbeddedAuth = window.parent !== window;

@@ -72,7 +72,7 @@ import * as studioBackend from "../supabase/functions/signal-layer/asset-studio.
 test("Caption-Regeln: ohne Eintrag Standard, Rods Werte bleiben erhalten", () => {
   assert.equal(normalizeCaptionRegeln(null), null);
   const rod = normalizeCaptionRegeln({ zeichen_min: 1300, zeichen_max: 1900, sprache: "en_dach", fett: false });
-  assert.deepEqual(rod, { zeichen_min: 1300, zeichen_max: 1900, sprache: "en_dach", fett: false });
+  assert.deepEqual(rod, { zeichen_min: 1300, zeichen_max: 1900, sprache: "en_dach", fett: false, hashtags_min: 0, hashtags_max: 0 });
   assert.equal(normalizeCaptionRegeln({ zeichen_max: 99999, sprache: "fr" }).zeichen_max, 3000);
   assert.equal(normalizeCaptionRegeln({ zeichen_max: 99999, sprache: "fr" }).sprache, "de");
   const satz = captionRegelnSatz(rod);
@@ -212,4 +212,16 @@ test("Caption-Schritt kappt nicht bei 1.300: Unicode-Fett zählt doppelt", () =>
   const fett = "𝗙𝗲𝘁𝘁𝗲 𝗭𝘄𝗶𝘀𝗰𝗵𝗲𝗻𝘇𝗲𝗶𝗹𝗲\n".repeat(30);
   const text = `${fett}\nWo entstehen bei dir die größten Reibungen?`;
   assert.match(studioBackend.captionAusSchritt(text, a), /größten Reibungen\?$/);
+});
+
+test("Caption-Regeln: Hashtags je Person", () => {
+  const jannik = normalizeCaptionRegeln({ zeichen_max: 1300, sprache: "en_dach", fett: true, hashtags_min: 4, hashtags_max: 6 });
+  assert.equal(jannik.hashtags_min, 4);
+  assert.match(captionRegelnSatz(jannik), /eigene Zeile mit 4 bis 6 Hashtags/);
+  const pano = normalizeCaptionRegeln({ zeichen_max: 1300, sprache: "de", fett: true, hashtags_max: 0 });
+  assert.match(captionRegelnSatz(pano), /Keine Hashtags\./);
+  const alt = normalizeCaptionRegeln({ zeichen_max: 1300, sprache: "de", fett: true });
+  assert.equal(alt.hashtags_max, null);
+  assert.doesNotMatch(captionRegelnSatz(alt), /Hashtag/);
+  assert.match(captionRegelnSatz(normalizeCaptionRegeln({ fett: false })), /Keine Hashtags/);
 });

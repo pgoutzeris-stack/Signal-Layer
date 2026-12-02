@@ -238,9 +238,12 @@ export type CaptionRegeln = {
   sprache: CaptionSprache;
   /** false: reiner Text, keine Unicode-Fettschrift. */
   fett: boolean;
+  /** Hashtags am Ende: null = keine Vorgabe, 0 = keine, sonst Spanne. */
+  hashtags_min: number | null;
+  hashtags_max: number | null;
 };
 
-export const CAPTION_STANDARD: CaptionRegeln = { zeichen_min: 0, zeichen_max: 1300, sprache: "de", fett: true };
+export const CAPTION_STANDARD: CaptionRegeln = { zeichen_min: 0, zeichen_max: 1300, sprache: "de", fett: true, hashtags_min: null, hashtags_max: null };
 /** LinkedIn kappt bei 3.000 Zeichen. */
 export const CAPTION_HOECHSTENS = 3000;
 /** Handwerksregeln einer Person: lang genug fuer einen ganzen Leitfaden. */
@@ -263,7 +266,13 @@ export function normalizeCaptionRegeln(roh: unknown): CaptionRegeln | null {
   const max = Math.max(300, Math.min(CAPTION_HOECHSTENS, zahl(q.zeichen_max, CAPTION_STANDARD.zeichen_max)));
   const min = Math.max(0, Math.min(max - 100, zahl(q.zeichen_min, 0)));
   const sprache = String(q.sprache || "") in SPRACHE_TEXTE ? String(q.sprache) as CaptionSprache : "de";
-  return { zeichen_min: min, zeichen_max: max, sprache, fett: q.fett !== false };
+  const fett = q.fett !== false;
+  // Aeltere Eintraege ohne Hashtag-Feld: reiner Text hiess immer auch keine Hashtags.
+  const tagMaxRoh = q.hashtags_max === undefined || q.hashtags_max === null || q.hashtags_max === ""
+    ? (fett ? null : 0) : Math.round(Number(q.hashtags_max));
+  const tagMax = tagMaxRoh === null || !Number.isFinite(tagMaxRoh) ? null : Math.max(0, Math.min(10, tagMaxRoh));
+  const tagMin = tagMax === null ? null : Math.max(0, Math.min(tagMax, Math.round(Number(q.hashtags_min)) || 0));
+  return { zeichen_min: min, zeichen_max: max, sprache, fett, hashtags_min: tagMin, hashtags_max: tagMax };
 }
 
 /** Laengen-, Sprach- und Formatvorgabe fuer post_text. */
@@ -277,8 +286,13 @@ export function captionRegelnSatz(r: CaptionRegeln | null | undefined): string {
     : regeln.sprache === "en_dach"
       ? " post_text auf Englisch. Auf Deutsch nur, wenn das Thema national im DACH-Raum spielt (deutsche Marken, deutsche Ereignisse, deutschsprachige Debatte). Die Slides bleiben deutsch."
       : "";
-  const form = regeln.fett ? "" : " Reiner Text: keine Fettung, keine Unicode-Schrift, keine Hashtags, keine Links, keine Emojis.";
-  return `${laenge}.${sprache}${form}`;
+  const form = regeln.fett ? "" : " Reiner Text: keine Fettung, keine Unicode-Schrift, keine Links, keine Emojis.";
+  const tags = regeln.hashtags_max === null || regeln.hashtags_max === undefined
+    ? ""
+    : regeln.hashtags_max === 0
+      ? " Keine Hashtags."
+      : ` Am Ende eine eigene Zeile mit ${regeln.hashtags_min && regeln.hashtags_min !== regeln.hashtags_max ? `${regeln.hashtags_min} bis ${regeln.hashtags_max}` : regeln.hashtags_max} Hashtags, thematisch zum Post, keine anderswo im Text.`;
+  return `${laenge}.${sprache}${form}${tags}`;
 }
 
 /** Reiner Text: Sterne und Unicode-Fett zurueck in normale Buchstaben. */
