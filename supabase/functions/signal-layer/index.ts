@@ -12922,20 +12922,24 @@ Deno.serve(async (req: Request) => {
         const admin = getAdminClient();
         const signalColumns = "article_id, lane, signal_id, signal_label, score, confidence, evidence, headline_de, why_de, trigger_de, company, summary_de, article_type, roots_offering, roots_link_de, tier1_companies, tier2_companies, person_name, person_role, buying_center_roles, score_details, pipeline_version, matched_families, model, prompt_version, article:articles(id, title, title_de, url, published_at, article_type, paywall_detected, paywall_evidence, source:sources(company, url, category))";
         const fromHistory = Boolean(pipelineVersion);
+        // Bis 5.000 je Bahn; PostgREST liefert hoechstens 1.000 Zeilen je
+        // Abfrage, also seitenweise. Die Suche im Browser sieht damit alle.
+        const gesamtLimit = Math.min(Math.max(Number(limit) || 60, 1), 5_000);
+        const baueAbfrage = () => {
         let query = fromHistory
           ? admin.schema("signal_layer").from("simple_signal_history")
             .select(`${signalColumns}, classified_at`)
             .eq("status", "signal").eq("pipeline_version", pipelineVersion)
             .order("score", { ascending: false })
             .order("classified_at", { ascending: false })
-            .limit(Math.min(Math.max(Number(limit) || 60, 1), 200))
+            .order("article_id", { ascending: true })
           : admin.schema("signal_layer").from("simple_signals")
             .select(`id, ${signalColumns}, created_at, updated_at`)
             .eq("status", "signal")
             .or(MANUAL_SIGNAL_EXCLUDE)
             .order("score", { ascending: false })
             .order("updated_at", { ascending: false })
-            .limit(Math.min(Math.max(Number(limit) || 60, 1), 200));
+            .order("article_id", { ascending: true });
         if (lane) query = query.eq("lane", lane);
         // Zeitraum der Ergebnisseite: grob nach Anlage vorfiltern, damit die
         // 200 je Bahn aus dem Zeitraum kommen. Fein filtert die Seite nach
@@ -12943,8 +12947,16 @@ Deno.serve(async (req: Request) => {
         if ([7, 30, 90, 365].includes(Number(days))) {
           query = query.gte(fromHistory ? "classified_at" : "created_at", new Date(Date.now() - Number(days) * 86_400_000).toISOString());
         }
-        const { data, error } = await query;
-        if (error) return errorResponse(origin, error.message, 500);
+        return query;
+        };
+        const data: Record<string, unknown>[] = [];
+        for (let von = 0; von < gesamtLimit; von += 1_000) {
+          const bis = Math.min(gesamtLimit, von + 1_000) - 1;
+          const { data: seite, error } = await baueAbfrage().range(von, bis);
+          if (error) return errorResponse(origin, error.message, 500);
+          data.push(...((seite || []) as Record<string, unknown>[]));
+          if (!seite || seite.length < bis - von + 1) break;
+        }
         return corsResponse(origin, {
           signals: (data || []).map((row: Record<string, unknown>) => ({ ...row, updated_at: row.updated_at || row.classified_at })),
           from_backup: fromHistory,

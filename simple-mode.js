@@ -17,7 +17,7 @@ import { matchesDropdownSearch, bindDropdownSearch } from "./dropdown-search.mjs
 
 import { simpleCurrentVersionLabel, simpleHistoricalVersionLabel, simpleLaneCountLabel, simpleVersionDateLabel, simpleVersionInfo, simpleVersionMenu } from "./simple-view-state.mjs?v=20261013-5";
 import { paintAssetAuthors } from "./asset-authors.mjs?v=20260830-1705";
-import { beiSignalFilter, signalFilterAktiv, signalPasst } from "./content-liste.mjs?v=20261202-2";
+import { beiSignalFilter, signalFilterAktiv, signalPasst } from "./content-liste.mjs?v=20261202-3";
 import { articleDisplayTitle } from "./article-title.mjs?v=20261013-5";
 import { paywallPillHtml } from "./paywall-pill.mjs?v=20261013-5";
 
@@ -470,8 +470,8 @@ async function loadResults({ keepStatus = false } = {}) {
   }
   try {
     const lanes = Promise.all([
-      ctx.callApi("list_simple_signals", { lane: "marketing", limit: 200, ...versionFilter }),
-      ctx.callApi("list_simple_signals", { lane: "sales", limit: 200, ...versionFilter }),
+      ctx.callApi("list_simple_signals", { lane: "marketing", limit: 5000, ...versionFilter }),
+      ctx.callApi("list_simple_signals", { lane: "sales", limit: 5000, ...versionFilter }),
     ]).then(([marketing, sales]) => {
       signalsByLane.marketing = marketing.signals || [];
       signalsByLane.sales = sales.signals || [];
