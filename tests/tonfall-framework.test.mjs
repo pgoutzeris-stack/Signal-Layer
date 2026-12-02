@@ -112,3 +112,29 @@ test("Framework-Ansicht zeigt Anteile in Klartext", () => {
   assert.deepEqual(sicht.merkmale[0].auspraegungen.map((x) => x.anteil), [50, 25, 25]);
   assert.equal(tonfallFrameworkAnsicht(null), null);
 });
+
+test("Caption-Schritt: eigener Prompt ohne Slide-Regeln, Opus 5.5", () => {
+  const a = studioBackend.normalizeAssetAnswers("linkedin", {
+    asset_type: "single", caption: "ai_tone", linkedin_regeln: "Archetype F.",
+    caption_regeln: { zeichen_min: 1300, zeichen_max: 1900, sprache: "en_dach", fett: false },
+  });
+  assert.equal(studioBackend.captionEigenerSchritt(a), false);
+  a.tone_of_voice = "Lead with the point.";
+  assert.equal(studioBackend.captionEigenerSchritt(a), true);
+  assert.equal(studioBackend.CAPTION_MODELL, "anthropic/claude-opus-5-5");
+  const p = studioBackend.buildCaptionPrompt(a, { headline_de: "Truck in 25 Städten" }, { title: "T", content: "Der Truck fährt 25 Städte an." });
+  assert.match(p, /<tonfall>\nLead with the point\./);
+  assert.match(p, /Archetype F\./);
+  assert.match(p, /1300 bis 1900 Zeichen/);
+  assert.match(p, /Der Truck fährt 25 Städte an\./);
+  assert.doesNotMatch(p, /Kernaussage trägt einen Kontrast/);
+  assert.doesNotMatch(p, /Marketingentscheider/);
+  assert.equal(studioBackend.captionAusSchritt("𝗙𝗲𝘁𝘁 **x**", a), "Fett x");
+  assert.deepEqual(studioBackend.captionUnbelegt("25 Städte", "Der Truck fährt 25 Städte an."), []);
+});
+
+test("Slop-Prüfung: nicht-nur-Kontrast und Listen-Etikett", () => {
+  const b = captionSlopBefunde("Die Marke kauft sich nicht nur Aufmerksamkeit, sie schafft ein Ritual.\n\nDrei Lehren für Markenverantwortliche:\n• Eins.\n• Zwei.", { kontrast: "nein" }).join("\n");
+  assert.match(b, /Kontrast/);
+  assert.match(b, /Etikett vor der Liste/);
+});

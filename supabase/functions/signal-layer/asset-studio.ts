@@ -3120,6 +3120,60 @@ function captionAuftrag(answers: LinkedinAnswers): string {
   return "Caption: sachlich, ohne Werbeton.";
 }
 
+/** Die Caption im eigenen Tonfall schreibt ein eigenes, staerkeres Modell. */
+export const CAPTION_MODELL = "anthropic/claude-opus-5-5";
+
+export function captionEigenerSchritt(answers: LinkedinAnswers): boolean {
+  return answers.caption_mode === "ai_tone" && Boolean(String(answers.tone_of_voice || "").trim());
+}
+
+/**
+ * Prompt nur fuer post_text. Er traegt bewusst keine Slide-Regeln: die
+ * allgemeinen Vorgaben (Kontrast in der Kernaussage, Nutzen fuer
+ * Marketingentscheider) widersprachen den Regeln der Person und landeten
+ * woertlich im Post.
+ */
+export function buildCaptionPrompt(answers: LinkedinAnswers, signal: AssetSignalInput, article: AssetArticleInput): string {
+  const eigene = answers.caption_regeln || null;
+  const form = eigene
+    ? captionRegelnSatz(eigene)
+    : "90 bis 180 Wörter und höchstens 1300 Zeichen. Drei bis sechs kurze Absätze.";
+  return `Du schreibst die LinkedIn-Caption für das persönliche Profil einer Person, in ihrer Stimme und in der ersten Person. Der Post wirbt nicht für eine Agentur. Ein Bild zum Post entsteht separat; die Caption steht für sich.
+
+${captionAuftrag(answers)}
+
+<form>
+${form}
+Absätze durch Leerzeilen trennen.
+</form>
+
+<fakten>
+Fakten, Zahlen, Namen und Zitate nur aus signal und artikel. Keine Ziffer und kein Zahlwort, die dort nicht stehen. Ein Zitat nur, wenn es wörtlich im Artikel steht. Fehlt ein Beleg, die Aussage weglassen oder qualitativ formulieren, nichts erfinden.
+roots_leistung und roots_anschluss sind Hintergrund, kein Inhalt des Posts.
+</fakten>
+
+<sprache>
+Kein Geviertstrich und kein Halbgeviertstrich als Gedankenstrich.
+Werden die Leser angesprochen, dann durchgehend in derselben Form.
+</sprache>
+
+${signalBlock(signal, article)}
+
+Antworte ausschliesslich mit JSON: {"post_text": "..."}`;
+}
+
+/** Caption aus dem eigenen Schritt: dieselbe Aufbereitung wie im Entwurf. */
+export function captionAusSchritt(roh: unknown, answers: LinkedinAnswers): string {
+  const text = captionText(roh, answers);
+  const regeln = answers.caption_regeln;
+  return regeln && !regeln.fett ? text : sterneZuFett(text);
+}
+
+/** Unbelegte Zahlen in der Caption, leer heisst belegt. */
+export function captionUnbelegt(text: string, corpus: string): string[] {
+  return unattestedClaims(text, corpus);
+}
+
 function signalSelectionText(signal: AssetSignalInput): string {
   return [
     signal.headline_de, signal.summary_de, signal.evidence, signal.why_de,

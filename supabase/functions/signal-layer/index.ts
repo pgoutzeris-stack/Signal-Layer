@@ -235,6 +235,11 @@ import { fettUmlauteNormal, sterneZuFett,
   negativeBenchmarkNames,
   rejectedBenchmarkNames,
   normalizeAssetAnswers,
+  CAPTION_MODELL,
+  buildCaptionPrompt,
+  captionAusSchritt,
+  captionEigenerSchritt,
+  captionUnbelegt,
   normalizeDesignTemplates,
   ROOTS_DESIGNS,
   LEERER_STIL,
@@ -297,6 +302,8 @@ import { fettUmlauteNormal, sterneZuFett,
   memoLogoKandidatenAus,
   memoLogoSuchanfrage,
   MEMO_LOGO_KANDIDATEN_JE_MARKE,
+  type AssetArticleInput,
+  type AssetSignalInput,
   type LogoKandidat,
   type LogoMarke,
   type LogoUrteil,
@@ -8145,11 +8152,47 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
       return;
     }
 
-    // Tonfall-Framework: die Caption auf KI-Bauarten pruefen und nur die
-    // betroffenen Stellen neu schreiben. Ein Fehlschlag laesst den Entwurf stehen.
     const tonAntworten = assetKind === "linkedin" ? assetAnswers as LinkedinAnswers : null;
+
+    // Caption im eigenen Tonfall: eigener Aufruf mit Claude Opus 5.5, ohne die
+    // Slide-Regeln. Die Caption aus dem Entwurf bleibt der Rueckfall.
     if (
-      tonAntworten?.tonfall_pruefung && tonAntworten.caption_mode === "ai_tone" && payload
+      tonAntworten && captionEigenerSchritt(tonAntworten) && payload
+      && !runLog.some((e) => String(e.event || "") === "caption_schritt")
+      && assetPhaseRemainingMs(isolateStartedAt) > 75_000
+    ) {
+      try {
+        const schluessel = await modelApiKey(CAPTION_MODELL);
+        const antwort = await callJsonModel({
+          model: CAPTION_MODELL, apiKey: schluessel,
+          prompt: buildCaptionPrompt(tonAntworten, signalForAsset as AssetSignalInput, assetArticle as AssetArticleInput),
+          schema: CAPTION_REPARATUR_SCHEMA, maxOutputTokens: 4_000, temperature: 0.6,
+          thinkingLevel: "low", reasoningEffort: "low", attempts: 1,
+          timeoutMs: Math.min(120_000, assetPhaseRemainingMs(isolateStartedAt) - 40_000),
+        });
+        const kosten = await recordStandaloneAiUsage("asset_caption", CAPTION_MODELL, antwort.ok ? "success" : "error", { ...antwort.usage, assetId });
+        let roh = "";
+        try { roh = String((JSON.parse(antwort.text.replace(/^```(?:json)?\s*|\s*```$/g, "")) as Record<string, unknown>).post_text || ""); } catch { roh = ""; }
+        const neu = roh ? captionAusSchritt(roh, tonAntworten) : "";
+        const unbelegt = neu ? captionUnbelegt(neu, assetContext.articleText) : [];
+        if (neu && !unbelegt.length) {
+          (payload as Record<string, unknown>).post_text = neu;
+          loggen("caption_schritt", { modell: CAPTION_MODELL, zeichen: neu.length, kosten_eur: kosten });
+        } else {
+          loggen("caption_schritt", {
+            modell: CAPTION_MODELL, behalten: true,
+            grund: !antwort.ok ? antwort.error.slice(0, 160) : unbelegt.length ? `unbelegt: ${unbelegt.slice(0, 5).join(", ")}` : "leer",
+          });
+        }
+      } catch (fehler) {
+        loggen("caption_schritt", { modell: CAPTION_MODELL, behalten: true, grund: String(fehler).slice(0, 160) });
+      }
+    }
+
+    // Caption auf KI-Bauarten pruefen und nur die betroffenen Stellen neu
+    // schreiben, fuer alle mit eigenem Tonfall. Ein Fehlschlag laesst den Entwurf stehen.
+    if (
+      tonAntworten && tonAntworten.tonfall_pruefung !== false && captionEigenerSchritt(tonAntworten) && payload
       && !runLog.some((e) => String(e.event || "") === "tonfall_pruefung")
       && assetPhaseRemainingMs(isolateStartedAt) > 45_000
     ) {
@@ -8158,17 +8201,17 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
       loggen("tonfall_pruefung", { n: befunde.length, befunde: befunde.slice(0, 8) });
       if (befunde.length) {
         try {
-          const schluessel = await modelApiKey(assetModel);
+          const schluessel = await modelApiKey(CAPTION_MODELL);
           const antwort = await callJsonModel({
-            model: assetModel, apiKey: schluessel, prompt: buildCaptionReparaturPrompt(caption, befunde, tonAntworten.tone_of_voice),
+            model: CAPTION_MODELL, apiKey: schluessel, prompt: buildCaptionReparaturPrompt(caption, befunde, tonAntworten.tone_of_voice),
             schema: CAPTION_REPARATUR_SCHEMA, maxOutputTokens: 3_000, temperature: 0.5,
             thinkingLevel: "low", reasoningEffort: "low", attempts: 1,
             timeoutMs: Math.min(90_000, assetPhaseRemainingMs(isolateStartedAt) - 20_000),
           });
-          const repKosten = await recordStandaloneAiUsage("asset_tonfall_reparatur", assetModel, antwort.ok ? "success" : "error", { ...antwort.usage, assetId });
+          const repKosten = await recordStandaloneAiUsage("asset_tonfall_reparatur", CAPTION_MODELL, antwort.ok ? "success" : "error", { ...antwort.usage, assetId });
           let neu = "";
           try { neu = String((JSON.parse(antwort.text.replace(/^```(?:json)?\s*|\s*```$/g, "")) as Record<string, unknown>).post_text || ""); } catch { neu = ""; }
-          neu = sterneZuFett(fettUmlauteNormal(neu.trim())).slice(0, 3_000);
+          neu = neu.trim() ? captionAusSchritt(neu, tonAntworten) : "";
           const rest = neu ? captionSlopBefunde(neu, tonAntworten.tonfall_karte || {}) : befunde;
           if (neu && rest.length < befunde.length) {
             (payload as Record<string, unknown>).post_text = neu;

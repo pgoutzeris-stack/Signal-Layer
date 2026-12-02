@@ -146,10 +146,13 @@ export function captionSlopBefunde(caption: string, karte: TonfallKarte = {}): s
   if (/(?:^|\n)\s*(?:Die|Der|Das)\s(?:Lehre|Fazit|Erkenntnis|Botschaft|Takeaway)[^:\n]{0,40}:/i.test(text)) {
     befunde.push("Etikett mit Doppelpunkt vor der Pointe („Die Lehre …:“). Die Folgerung als ganzen Satz schreiben.");
   }
+  const listenEtikett = text.split("\n").map((z) => z.trim())
+    .find((z) => /^(?:Zwei|Drei|Vier|Fünf|Two|Three|Four|Five)\s[^:\n]{0,15}(?:Lehren|Learnings|Gründe|Punkte|Erkenntnisse|Takeaways|Lessons|Reasons|Things)\b[^:\n]{0,50}:$/i.test(z));
+  if (listenEtikett) befunde.push(`Etikett vor der Liste („${listenEtikett.slice(0, 60)}“). Die Liste mit einem eigenen Satz oder einer echten Leitfrage einleiten.`);
   const doppelpunktPointe = saetze.filter((s) => /^[A-ZÄÖÜ][^:]{2,40}:\s+[a-zäöü]/.test(s) && !/^(?:Laut|Quelle)/.test(s));
   if (doppelpunktPointe.length) befunde.push(`Doppelpunkt-Enthüllung: „${doppelpunktPointe[0].slice(0, 70)}“. Als normalen Satz schreiben.`);
 
-  const kontraste = (text.match(/\b(?:nicht|kein(?:e|en|er|es)?)\b[^.!?\n]{1,80}\bsondern\b|\bund nicht\b[^.!?\n]{1,60}[.!?]/gi) || []).length;
+  const kontraste = (text.match(/\b(?:nicht|kein(?:e|en|er|es)?)\b[^.!?\n]{1,80}\bsondern\b|\bund nicht\b[^.!?\n]{1,60}[.!?]|\bnicht nur\b[^.!?\n]{1,80},\s*(?:sie|er|es|wir|man|auch)\b|\bnot (?:just|only)\b[^.!?\n]{1,80}\bbut\b/gi) || []).length;
   const erlaubt = karte.kontrast === "nein" ? 0 : 1;
   if (kontraste > erlaubt) {
     befunde.push(erlaubt
