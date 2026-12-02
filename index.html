@@ -740,13 +740,6 @@
   .track-card-empty { font-size: .85rem; color: var(--muted); padding: 1.5rem 0; text-align: center; }
   @media (max-width: 720px) { .track-grid { grid-template-columns: 1fr; } }
 
-  /* Modern centered loading spinner (ROOTS blue) */
-  .roots-loader { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 180px; padding: 2.5rem 0; grid-column: 1 / -1; }
-  .roots-loader::after {
-    content: ""; width: 34px; height: 34px; border-radius: 50%;
-    border: 3px solid var(--brand-light); border-top-color: var(--brand);
-    animation: roots-spin .7s linear infinite;
-  }
   @keyframes roots-spin { to { transform: rotate(360deg); } }
   /* Center the spinner in the tall article-detail modal (fills its height). */
   #article-detail-content > .roots-loader { min-height: 100%; }
@@ -2173,6 +2166,7 @@
      Markenlook der Buehne darf nicht vom App-Thema eingefaerbt werden. */
 
 </style>
+  <link rel="stylesheet" href="/ROOTS_Intranet/roots-loader.css?v=1">
 </head>
 <body>
   <div id="toast-container"></div>
