@@ -8194,7 +8194,7 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
           model: CAPTION_MODELL, apiKey: schluessel,
           prompt: buildCaptionReparaturPrompt(caption(), befunde, tonAntworten.tone_of_voice, formSatz),
           schema: CAPTION_REPARATUR_SCHEMA, maxOutputTokens: 3_000, temperature: 0.5,
-          thinkingLevel: "low", reasoningEffort: "low", attempts: 1,
+          thinkingLevel: "low", reasoningEffort: "low", attempts: 2,
           timeoutMs: Math.min(90_000, assetPhaseRemainingMs(isolateStartedAt) - 5_000),
         });
         await recordStandaloneAiUsage(art, CAPTION_MODELL, antwort.ok ? "success" : "error", { ...antwort.usage, assetId });
@@ -8212,7 +8212,7 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
             captionRegeln: formSatz, karte: karteKlartext(tonAntworten.tonfall_karte), artikel: assetContext.articleText,
           }),
           schema: GEGENPRUEFUNG_SCHEMA, maxOutputTokens: 3_000, temperature: 0,
-          thinkingLevel: "low", reasoningEffort: "low", attempts: 1,
+          thinkingLevel: "low", reasoningEffort: "low", attempts: 2,
           timeoutMs: Math.min(75_000, assetPhaseRemainingMs(isolateStartedAt) - 5_000),
         });
         await recordStandaloneAiUsage(art, PRUEF_MODELL, antwort.ok ? "success" : "error", { ...antwort.usage, assetId });
