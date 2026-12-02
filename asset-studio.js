@@ -2283,7 +2283,7 @@ import {
 // Nur noch für die beiden festen Porträts. Der Referenzinhalt selbst wandert
 // nie in ein erzeugtes Memo.
 import { MEMO_EXAMPLE } from "./memo-example.js?v=20261013-5";
-import { assetEtaLabel, assetEtaProgressPct, assetEtaRemainingMs, assetEtaStagesFromLog } from "./asset-eta.mjs?v=20260816-1126";
+import { assetEtaLabel, assetEtaProgressPct, assetEtaRemainingMs, assetEtaStagesFromLog } from "./asset-eta.mjs?v=20261202-4";
 import { fehlerKlartext } from "./fehler-klartext.mjs?v=20261125-1";
 
 /* ─────────────────────────  Einstieg  ───────────────────────── */
@@ -2326,6 +2326,7 @@ const HINTERGRUND_ABSCHNITTE = {
   modell: "Das Modell schreibt den Entwurf",
   pruefen: "Der Entwurf wird geprüft",
   bilder: "Bilder werden gesucht und geprüft",
+  caption: "Die Caption wird im Tone of Voice geschrieben und geprüft",
   fuellen: "Die Vorlage wird gefüllt",
 };
 const hintergrundLaeufe = new Map();
@@ -3489,6 +3490,7 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     ["modell", "fa-brain", isMemo ? "Das Modell entwickelt die Ansprache" : "Das Modell schreibt Titel und Kernaussage"],
     ["pruefen", "fa-list-check", isMemo ? "Entwurf wird gegen das Referenzmemo geprüft" : "Belege und Längen werden geprüft"],
     ["bilder", "fa-image", "Bilder werden gesucht und geprüft"],
+    ["caption", "fa-feather", "Die Caption wird im Tone of Voice geschrieben und geprüft"],
     ["fuellen", "fa-wand-magic-sparkles", "Die Vorlage wird gefüllt"],
   ];
 
@@ -3512,6 +3514,19 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     if (key === "bilder") {
       const modell = laufModell("bilder_pruefung") || laufModell("bilder_suche");
       return modell ? `${modell} sucht und prüft die Bilder` : standard;
+    }
+    if (key === "caption") {
+      // Welcher Schritt gerade laeuft, steht im letzten Start-Ereignis; das
+      // Modell kommt aus dem Ereignis, nie aus einem festen Namen.
+      const rows = Array.isArray(state.laufLog) ? state.laufLog : [];
+      const start = [...rows].reverse().find((r) => /^(caption|tonfall|gegenpruefung|gegen_reparatur)/.test(String(r?.event || "")));
+      const ev = String(start?.event || "");
+      const modell = modellName(String(start?.model || ""));
+      if (!modell) return standard;
+      if (ev.startsWith("gegen_reparatur")) return `${modell} behebt die Abweichungen vom Tone of Voice`;
+      if (ev.startsWith("gegenpruefung")) return `${modell} prüft die Caption gegen die Tone-of-Voice-Einstellungen`;
+      if (ev.startsWith("tonfall")) return `${modell} überarbeitet typische KI-Muster`;
+      return `${modell} schreibt die Caption im Tone of Voice`;
     }
     if (key === "modell") {
       const modell = laufModell();
@@ -3595,6 +3610,12 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     if (event === "model_ok") return `${model || "Das Modell"}: Entwurf angekommen${tok}`;
     if (event === "research_start") return `${model || "Das Modell"} recherchiert per Websuche`;
     if (event === "handoff") return "Prüfung läuft in einem neuen Schritt weiter";
+    if (/^(caption_start|gegenpruefung(_\d)?_start|gegen_reparatur(_\d)?_start|tonfall_start)$/.test(event)) {
+      const was = event.startsWith("caption") ? "schreibt die Caption" : event.startsWith("gegenpruefung") ? "prüft gegen den Tone of Voice" : event.startsWith("tonfall") ? "überarbeitet KI-Muster" : "behebt Abweichungen";
+      return `${model || "Das Modell"} ${was}`;
+    }
+    if (event === "caption_schritt") return entry.behalten ? "Caption aus dem Entwurf bleibt" : `Caption geschrieben · ${zahl(Number(entry.zeichen || 0))} Zeichen`;
+    if (/^gegenpruefung(_\d)?$/.test(event)) return entry.fehler ? "Gegenprüfung nicht möglich" : Number(entry.n || 0) ? `${zahl(Number(entry.n))} Abweichungen gefunden` : "Gegenprüfung ohne Befund";
     if (event === "retry_model") return "Schreiben wird in einem neuen Schritt wiederholt";
     if (event === "finish_start") return "Belege und Längen werden geprüft";
     if (event === "payload_ok") return "Entwurf ist geprüft";

@@ -191,3 +191,17 @@ test("Gegenprüfung kennt die Quelle, Reparatur hält den Satzfluss", async () =
   assert.match(p, /abgehackter Satzrhythmus/);
   assert.match(fw.buildCaptionReparaturPrompt("x", ["y"], "t"), /Satzfluss erhalten/);
 });
+
+test("Fortschritt: Caption-Abschnitt nennt das Modell aus dem Lauf", async () => {
+  const { readFileSync } = await import("node:fs");
+  const studio = readFileSync(new URL("../asset-studio.js", import.meta.url), "utf8");
+  const edge = readFileSync(new URL("../supabase/functions/signal-layer/index.ts", import.meta.url), "utf8");
+  assert.match(studio, /\["caption", "fa-feather"/);
+  assert.match(studio, /prüft die Caption gegen die Tone-of-Voice-Einstellungen/);
+  assert.match(edge, /await beginne\("caption", CAPTION_MODELL\)/);
+  assert.match(edge, /await beginne\(pName, PRUEF_MODELL\)/);
+  const eta = await import("../asset-eta.mjs");
+  assert.equal(eta.assetEtaStageApplies("linkedin", { caption: "ai_tone" }, "caption"), true);
+  assert.equal(eta.assetEtaStageApplies("linkedin", { caption: "ai" }, "caption"), false);
+  assert.equal(eta.assetEtaStageApplies("memo", {}, "caption"), false);
+});

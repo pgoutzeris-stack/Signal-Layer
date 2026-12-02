@@ -557,6 +557,10 @@ async function notifySignalLayerSettingsChanged(userId: string, change: string):
   if (notificationError) console.error("Could not create Signal Layer notifications:", notificationError.message);
 }
 
+function erledigtVorher(log: Record<string, unknown>[], name: string): boolean {
+  return log.some((e) => String(e.event || "") === name);
+}
+
 /** Antwort fuer die Einstellungen: Inhalte plus Aufbau (Modelle, Vorbilder). */
 async function tonEinstellungenAntwort(userId: string, ton: Awaited<ReturnType<typeof assetTonEinstellungen>>) {
   const vorbilder = (await referenzVorbilder(userId).catch(() => [] as string[])).length;
@@ -8171,6 +8175,9 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
     // Einstellungen der Person und Opus behebt, was GPT findet. Reicht die Zeit
     // nicht, geht der Stand gespeichert an ein frisches Isolat.
     if (tonAntworten && captionEigenerSchritt(tonAntworten) && payload) {
+      if (!erledigtVorher(runLog, "stage_caption")) { loggen("stage_caption"); await abschnitt("caption"); }
+      /** Start eines Schritts mit Modell, damit der Fortschritt es nennt. */
+      const beginne = async (name: string, model: string) => { loggen(`${name}_start`, { model }); await persist({}); };
       const ereignis = (name: string) => runLog.filter((e) => String(e.event || "") === name);
       const erledigt = (name: string) => ereignis(name).length > 0;
       const caption = () => String((payload as Record<string, unknown>).post_text || "");
@@ -8232,6 +8239,7 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
         if (zeit === "uebergeben") return;
         if (zeit === "ja") {
           try {
+            await beginne("caption", CAPTION_MODELL);
             const schluessel = await modelApiKey(CAPTION_MODELL);
             const antwort = await callJsonModel({
               model: CAPTION_MODELL, apiKey: schluessel,
@@ -8268,6 +8276,7 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
           loggen("tonfall_pruefung", { n: befunde.length, befunde: befunde.slice(0, 8) });
           if (befunde.length) {
             try {
+              await beginne("tonfall", CAPTION_MODELL);
               const neu = await opusReparatur(befunde, "asset_tonfall_reparatur");
               const rest = neu ? captionSlopBefunde(neu, tonAntworten.tonfall_karte || {}, assetContext.articleText) : befunde;
               if (neu && rest.length < befunde.length) {
@@ -8301,6 +8310,7 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
           if (zeit === "uebergeben") return;
           if (zeit === "auslassen") break;
           try {
+            await beginne(pName, PRUEF_MODELL);
             const r = await gptPruefung("asset_caption_gegenpruefung");
             loggen(pName, r.ok ? { n: r.befunde.length, befunde: r.befunde } : { fehler: r.fehler });
           } catch (fehler) {
@@ -8317,6 +8327,7 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
           if (zeit === "uebergeben") return;
           if (zeit === "auslassen") break;
           try {
+            await beginne(rName, CAPTION_MODELL);
             const neu = await opusReparatur(befunde, "asset_caption_gegenreparatur");
             if (neu) setzeCaption(neu);
             loggen(rName, { geaendert: Boolean(neu) });

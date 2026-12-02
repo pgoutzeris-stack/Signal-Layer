@@ -1,7 +1,7 @@
 // Restzeit für die Ladeanzeige: laufendes Tempo (Zeichen je Zeit) plus
 // gelernte Denk-/Schreibgrößen. Zwischen Impulsen zählt die Uhr weiter.
 
-export const ASSET_ETA_STAGES = ["lesen", "recherchieren", "modell", "pruefen", "bilder", "fuellen"];
+export const ASSET_ETA_STAGES = ["lesen", "recherchieren", "modell", "pruefen", "bilder", "caption", "fuellen"];
 
 const MEMO_ETA_STRETCH_MS = 3 * 60 * 1000;
 
@@ -27,6 +27,7 @@ export function assetEtaFallbackStages(kind, answers = {}) {
     stages.recherchieren = eigen ? 4_000 : 8_000;
   }
   if (memo && answers.images !== "upload") stages.bilder = 45_000;
+  if (!memo) stages.caption = 60_000;
   return stages;
 }
 
@@ -45,6 +46,8 @@ function stretchRest(rest, overtimeMs) {
 export function assetEtaStageApplies(kind, answers, stage) {
   if (stage === "recherchieren") return kind === "memo";
   if (stage === "bilder") return kind === "memo" && answers.images !== "upload";
+  // Eigener Caption-Schritt nur bei „KI + Tone of Voice“.
+  if (stage === "caption") return kind !== "memo" && (answers.caption === "ai_tone" || answers.caption_mode === "ai_tone");
   return ASSET_ETA_STAGES.includes(stage);
 }
 
