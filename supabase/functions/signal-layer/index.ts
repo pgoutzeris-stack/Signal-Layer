@@ -3,7 +3,7 @@ import { baueDebugMail, baueDigest, type DigestSignal } from "./digest.ts";
 import { PERSON_RESEARCH_VERSION, PERSON_UNCERTAIN, PERSON_VERIFY_MODEL, PERSON_GOOGLE_MODEL, PersonUncertain, resolvePersonTarget, visiblePersonResearch, researchPerson, sourceUrl } from "./person-research.ts";
 import { assetUsageSummary } from "./asset-usage.ts";
 import { OPENAI_BILD_STANDARD, openaiBild, openaiBildKostenUsd } from "./openai-bild.ts";
-import { CAPTION_REPARATUR_SCHEMA, buildCaptionReparaturPrompt, captionSlopBefunde, normalizeTonfallFramework, ziehSpuren, ziehTonfallKarte, type TonfallFramework } from "./tonfall-framework.ts";
+import { CAPTION_REPARATUR_SCHEMA, LINKEDIN_REGELN_LIMIT, buildCaptionReparaturPrompt, captionRegelnSatz, captionSlopBefunde, normalizeCaptionRegeln, normalizeTonfallFramework, ohneFettung, tonfallFrameworkAnsicht, ziehSpuren, ziehTonfallKarte, type CaptionRegeln, type TonfallFramework } from "./tonfall-framework.ts";
 import { KI_CAPTION_MAX, KI_CHAT_MODELLE, KI_CHAT_SCHEMA, KI_NACHRICHT_MAX, KI_VERDICHTEN_SCHEMA, KI_SCHRANKEN_ANZEIGE, kiSchrankeAnzeige, kiChatErgebnis, kiChatModell, kiChatPrompt, kiKontextFenster, kiVerdichtenPrompt, kiVerlauf, type KiZiel } from "./ki-editor.ts";
 import {
   BILDSTIL_BRIEF_MODELL, BILDSTIL_BRIEF_SCHEMA, MARKEN_CHECK_MODELL, MARKEN_CHECK_SCHEMA, markenCheckPrompt, privatBildAuftragAusBrief, privatBildBriefPrompt, BRIEF_MODI, BRIEF_STANDARD, type BriefModus,
@@ -550,12 +550,20 @@ async function notifySignalLayerSettingsChanged(userId: string, change: string):
   if (notificationError) console.error("Could not create Signal Layer notifications:", notificationError.message);
 }
 
-/** Hinterlegter Tonfall des Nutzers. Leer heisst: nicht konfiguriert. */
-async function assetToneOfVoice(userId: string): Promise<string> {
+/** Alles, was die Person zu ihrem Tonfall hinterlegt hat. */
+async function assetTonEinstellungen(userId: string): Promise<{
+  tone_of_voice: string; linkedin_regeln: string; caption_regeln: CaptionRegeln | null; tonfall_framework: TonfallFramework | null;
+}> {
   const { data, error } = await getAdminClient().schema("signal_layer")
-    .from("user_asset_settings").select("tone_of_voice").eq("user_id", userId).maybeSingle();
+    .from("user_asset_settings").select("tone_of_voice, linkedin_regeln, caption_regeln, tonfall_framework").eq("user_id", userId).maybeSingle();
   if (error) throw new Error(`Tone of Voice konnte nicht gelesen werden: ${error.message}`);
-  return String(data?.tone_of_voice || "").trim();
+  const zeile = (data || {}) as Record<string, unknown>;
+  return {
+    tone_of_voice: String(zeile.tone_of_voice || "").trim(),
+    linkedin_regeln: String(zeile.linkedin_regeln || "").trim(),
+    caption_regeln: normalizeCaptionRegeln(zeile.caption_regeln),
+    tonfall_framework: normalizeTonfallFramework(zeile.tonfall_framework),
+  };
 }
 
 /**
@@ -563,12 +571,6 @@ async function assetToneOfVoice(userId: string): Promise<string> {
  * wer das Recht im Intranet-Admin-Center hat (app_settings.signal_layer_roots_assets).
  * Alle anderen posten ueber ihr Privatprofil mit eigenem Tonfall und Design.
  */
-async function tonfallFramework(userId: string): Promise<TonfallFramework | null> {
-  const { data } = await getAdminClient().schema("signal_layer")
-    .from("user_asset_settings").select("tonfall_framework").eq("user_id", userId).maybeSingle();
-  return normalizeTonfallFramework((data as Record<string, unknown> | null)?.tonfall_framework);
-}
-
 async function darfRootsAssets(userId: string | null | undefined): Promise<boolean> {
   if (!userId) return false;
   const { data, error } = await getAdminClient().schema("users")
@@ -9023,17 +9025,34 @@ Deno.serve(async (req: Request) => {
       // keine Zeile und damit auch nichts zurueckzugeben.
       case "get_asset_tone": {
         if (!auth?.userId) return errorResponse(origin, "Nicht angemeldet", 401);
-        return corsResponse(origin, { tone_of_voice: await assetToneOfVoice(auth.userId) });
+        const ton = await assetTonEinstellungen(auth.userId);
+        return corsResponse(origin, {
+          tone_of_voice: ton.tone_of_voice,
+          linkedin_regeln: ton.linkedin_regeln,
+          caption_regeln: ton.caption_regeln,
+          tonfall_framework: tonfallFrameworkAnsicht(ton.tonfall_framework),
+        });
       }
 
       case "save_asset_tone": {
         if (!auth?.userId) return errorResponse(origin, "Nicht angemeldet", 401);
         const tone = String(body.tone_of_voice ?? "").trim().slice(0, TONE_OF_VOICE_LIMIT);
+        // Regeln nur schreiben, wenn sie mitkommen: aeltere Oberflaechen
+        // schicken nur den Tonfall und duerfen die Regeln nicht leeren.
+        const zeile: Record<string, unknown> = { user_id: auth.userId, tone_of_voice: tone, updated_at: new Date().toISOString() };
+        if ("linkedin_regeln" in body) zeile.linkedin_regeln = String(body.linkedin_regeln ?? "").trim().slice(0, LINKEDIN_REGELN_LIMIT);
+        if ("caption_regeln" in body) zeile.caption_regeln = normalizeCaptionRegeln(body.caption_regeln);
         const { error } = await getAdminClient().schema("signal_layer")
           .from("user_asset_settings")
-          .upsert({ user_id: auth.userId, tone_of_voice: tone, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+          .upsert(zeile, { onConflict: "user_id" });
         if (error) return errorResponse(origin, error.message, 500);
-        return corsResponse(origin, { tone_of_voice: tone });
+        const ton = await assetTonEinstellungen(auth.userId);
+        return corsResponse(origin, {
+          tone_of_voice: ton.tone_of_voice,
+          linkedin_regeln: ton.linkedin_regeln,
+          caption_regeln: ton.caption_regeln,
+          tonfall_framework: tonfallFrameworkAnsicht(ton.tonfall_framework),
+        });
       }
 
       case "get_asset_design_templates": {
@@ -9119,11 +9138,14 @@ Deno.serve(async (req: Request) => {
         const modell = kiChatModell(body.modell);
         // Der Editor schreibt im aktuellen Tone of Voice der Person. Die beim
         // Erzeugen eingefrorene Fassung gilt nur, wenn keiner mehr hinterlegt ist.
-        const kcTon = (kcAsset.created_by ? await assetToneOfVoice(String(kcAsset.created_by)).catch(() => "") : "")
-          || String(kcAnswers.tone_of_voice || "");
+        const kcEinst = kcAsset.created_by ? await assetTonEinstellungen(String(kcAsset.created_by)).catch(() => null) : null;
+        const kcTon = kcEinst?.tone_of_voice || String(kcAnswers.tone_of_voice || "");
+        const kcRegeln = kcEinst?.caption_regeln || normalizeCaptionRegeln(kcAnswers.caption_regeln);
+        const kcLinkedinRegeln = kcEinst?.linkedin_regeln || String(kcAnswers.linkedin_regeln || "");
         const { system, prompt } = kiChatPrompt({
           ziel, signal: (kcSignal || {}) as Record<string, unknown>, artikel: (kcArtikel || {}) as Record<string, unknown>,
           antworten: kcAnswers, toneOfVoice: kcTon,
+          linkedinRegeln: kcLinkedinRegeln, captionRegeln: kcRegeln ? captionRegelnSatz(kcRegeln) : "",
           caption, captionOriginal: String(kcPayload.post_text_original || ""),
           bildAuftrag: String(kcMeta.auftrag || ""), bildStil: String(kcMeta.stil || ""),
           bildVorhanden: kcSlides[0]?.variant === "KI" && Boolean(kcSlides[0]?.ki_layout),
@@ -9152,7 +9174,9 @@ Deno.serve(async (req: Request) => {
         let roh: unknown = null;
         try { roh = JSON.parse(antwort.text.replace(/^```(?:json)?\s*|\s*```$/g, "")); } catch { roh = null; }
         const ergebnis = kiChatErgebnis(roh, ziel);
-        ergebnis.caption = sterneZuFett(fettUmlauteNormal(ergebnis.caption));
+        ergebnis.caption = kcRegeln && !kcRegeln.fett
+          ? ohneFettung(ergebnis.caption)
+          : sterneZuFett(fettUmlauteNormal(ergebnis.caption));
         // Einstellungen der Person zeigt das System selbst, im genauen Wortlaut.
         let karte: Record<string, unknown> | null = null;
         if (ergebnis.zeige === "tone_of_voice") {
@@ -14298,9 +14322,12 @@ Deno.serve(async (req: Request) => {
         // schreiben, den niemand hinterlegt hat.
         if (assetKind === "linkedin") {
           const linkedinAnswers = assetAnswers as LinkedinAnswers;
-          linkedinAnswers.tone_of_voice = linkedinAnswers.caption_mode === "ai_tone" && auth?.userId
-            ? await assetToneOfVoice(auth.userId)
-            : "";
+          const tonEinst = linkedinAnswers.caption_mode === "ai_tone" && auth?.userId
+            ? await assetTonEinstellungen(auth.userId)
+            : null;
+          linkedinAnswers.tone_of_voice = tonEinst?.tone_of_voice || "";
+          linkedinAnswers.linkedin_regeln = tonEinst?.linkedin_regeln || "";
+          linkedinAnswers.caption_regeln = tonEinst?.caption_regeln || null;
           if (linkedinAnswers.caption_mode === "ai_tone" && !linkedinAnswers.tone_of_voice) {
             return errorResponse(origin, TONE_OF_VOICE_MISSING);
           }
@@ -14311,7 +14338,7 @@ Deno.serve(async (req: Request) => {
             : [];
           // Tonfall-Framework, nur fuer freigeschaltete Personen: Karte und
           // Spuren werden jetzt gezogen und mit dem Auftrag eingefroren.
-          const tonFw = linkedinAnswers.caption_mode === "ai_tone" && auth?.userId ? await tonfallFramework(auth.userId) : null;
+          const tonFw = tonEinst?.tonfall_framework || null;
           if (tonFw) {
             linkedinAnswers.tonfall_karte = ziehTonfallKarte(tonFw);
             linkedinAnswers.tonfall_spuren = ziehSpuren(tonFw.spuren);

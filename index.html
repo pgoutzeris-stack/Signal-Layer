@@ -1957,6 +1957,19 @@
   .tone-editor textarea { resize: vertical; min-height: 220px; line-height: 1.5; margin-bottom: 0; }
   .tone-editor-bar { display: flex; align-items: center; gap: 1rem; }
   .mein-stil-titel { min-width: 150px; font-weight: 600; color: var(--ink); }
+  .caption-regeln { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem; border: 0; padding: 0; margin: 0; }
+  .caption-regeln legend { grid-column: 1 / -1; padding: 0; margin-bottom: .25rem; }
+  .caption-regeln label { display: flex; flex-direction: column; gap: .3rem; font-size: .75rem; color: var(--muted); }
+  .caption-regeln .modern-input { margin-bottom: 0; }
+  @media (max-width: 720px) { .caption-regeln { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .tonfall-rahmen { max-width: 720px; margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
+  .tonfall-rahmen dl { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: .6rem 1rem; margin: 0; font-size: .85rem; }
+  .tonfall-rahmen dt { font-weight: 700; color: var(--ink); }
+  .tonfall-rahmen dd { margin: 0; color: var(--ink); }
+  .tonfall-rahmen dd ul { margin: 0; padding-left: 1.1rem; }
+  .tonfall-rahmen dd li + li { margin-top: .25rem; }
+  .tonfall-rahmen .anteil { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tonfall-rahmen-leer { font-size: .85rem; color: var(--muted); margin: 0; }
   .bild-stil { max-width: 720px; margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
   .bild-stil select { margin-bottom: .75rem; }
   .bild-stil-vorschau { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
@@ -2583,12 +2596,25 @@
             <div class="pipeline-section-head"><span>Nur für Ihr Konto</span><h3>Tone of Voice</h3><p>Gilt für den Begleittext eines LinkedIn-Assets, wenn im Fragebogen „KI + Tone of Voice“ gewählt ist. Die Slides bleiben davon unberührt.</p></div>
             <div class="tone-editor">
               <label class="modern-label" for="tone-of-voice-input">Tonfall</label>
-              <textarea class="modern-input" id="tone-of-voice-input" rows="12" maxlength="4000" placeholder="Kurze Sätze. Kein Werbeton. Beispielformulierungen, die typisch für Sie sind."></textarea>
+              <textarea class="modern-input" id="tone-of-voice-input" rows="12" maxlength="8000" placeholder="Kurze Sätze. Kein Werbeton. Beispielformulierungen, die typisch für Sie sind."></textarea>
+              <label class="modern-label" for="linkedin-regeln-input">LinkedIn-Regeln</label>
+              <textarea class="modern-input" id="linkedin-regeln-input" rows="10" maxlength="30000" placeholder="Hook, Archetypen, harte Grenzen, Qualitätsprüfung"></textarea>
+              <fieldset class="caption-regeln">
+                <legend class="modern-label">Caption</legend>
+                <label>Zeichen von<input class="modern-input" type="number" id="caption-regeln-min" min="0" max="2900" step="50" placeholder="0"></label>
+                <label>bis<input class="modern-input" type="number" id="caption-regeln-max" min="300" max="3000" step="50" placeholder="1300"></label>
+                <label>Sprache<select class="modern-input" id="caption-regeln-sprache"><option value="de">Deutsch</option><option value="en">Englisch</option><option value="en_dach">Englisch, Deutsch bei DACH-Themen</option></select></label>
+                <label>Formatierung<select class="modern-input" id="caption-regeln-fett"><option value="ja">Fettungen erlaubt</option><option value="nein">Nur Klartext</option></select></label>
+              </fieldset>
               <div class="tone-editor-bar">
                 <span id="tone-of-voice-status"></span>
                 <button type="button" class="btn-primary" id="btn-tone-save"><i class="fa-regular fa-floppy-disk"></i> Speichern</button>
               </div>
             </div>
+            <section class="tonfall-rahmen" aria-labelledby="tonfall-rahmen-titel">
+              <div class="referenz-posts-kopf"><h4 id="tonfall-rahmen-titel">Tonfall-Framework</h4><span id="tonfall-rahmen-status"></span></div>
+              <div id="tonfall-rahmen-inhalt"></div>
+            </section>
             <section class="bild-stil" aria-labelledby="bild-stil-titel">
               <div class="referenz-posts-kopf"><h4 id="bild-stil-titel">Bildstil für LinkedIn-Bilder</h4><span id="bild-stil-status"></span></div>
               <select class="modern-input" id="bild-stil-auswahl" aria-labelledby="bild-stil-titel"></select>
@@ -2703,7 +2729,7 @@ try {
 </script>
 <script type="module">
 import { SB_URL, SB_ANON } from './config.js';
-  import { initApp } from './app.js?v=20261201-6';
+  import { initApp } from './app.js?v=20261202-1';
 
 const { createClient } = window.supabase;
 const signalLayerEmbeddedAuth = window.parent !== window;

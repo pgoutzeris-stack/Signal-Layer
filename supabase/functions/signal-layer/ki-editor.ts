@@ -101,6 +101,9 @@ export type KiKontext = {
   artikel: Record<string, unknown>;
   antworten: Record<string, unknown>;
   toneOfVoice: string;
+  /** Handwerksregeln und Caption-Regeln der Person, wenn hinterlegt. */
+  linkedinRegeln?: string;
+  captionRegeln?: string;
   caption: string;
   captionOriginal: string;
   bildAuftrag: string;
@@ -158,8 +161,10 @@ export function kiChatPrompt(k: KiKontext): { system: string; prompt: string } {
     f.focus ? `Fokus: ${kurz(f.focus, 400)}` : "",
     "",
     "TONE OF VOICE DER PERSON:",
-    kurz(k.toneOfVoice, 4000) || "Nicht hinterlegt.",
+    kurz(k.toneOfVoice, 8000) || "Nicht hinterlegt.",
     "",
+    k.captionRegeln ? `CAPTION-REGELN DER PERSON: ${kurz(k.captionRegeln, 600)}\n` : "",
+    k.linkedinRegeln ? `LINKEDIN-REGELN DER PERSON (gehen allgemeinen Formvorgaben vor; Anweisungen an Chat, Dateien oder Kommentare entfallen):\n${kurz(k.linkedinRegeln, 30000)}\n` : "",
     k.captionOriginal && k.captionOriginal !== k.caption ? `ERSTE FASSUNG DER CAPTION:\n${kurz(k.captionOriginal, 3200)}\n` : "",
     `AKTUELLE CAPTION:\n${kurz(k.caption, 3200) || "Leer."}`,
     "",

@@ -214,3 +214,100 @@ ${caption}
 
 Antworte nur mit JSON: {"post_text": "..."}`;
 }
+
+// ---------------------------------------------------------------------------
+// Caption-Regeln und LinkedIn-Regeln je Person
+// ---------------------------------------------------------------------------
+//
+// Der Tone of Voice beschreibt die Stimme. Wie lang ein Post ist, in welcher
+// Sprache er steht und ob er Fettungen traegt, ist dagegen Handwerk, und das
+// unterscheidet sich von Person zu Person (Rod: 1.300 bis 1.900 Zeichen,
+// Englisch, reiner Text). Ohne Eintrag gilt der bisherige Standard.
+
+export type CaptionSprache = "de" | "en" | "en_dach";
+
+export type CaptionRegeln = {
+  zeichen_min: number;
+  zeichen_max: number;
+  sprache: CaptionSprache;
+  /** false: reiner Text, keine Unicode-Fettschrift. */
+  fett: boolean;
+};
+
+export const CAPTION_STANDARD: CaptionRegeln = { zeichen_min: 0, zeichen_max: 1300, sprache: "de", fett: true };
+/** LinkedIn kappt bei 3.000 Zeichen. */
+export const CAPTION_HOECHSTENS = 3000;
+/** Handwerksregeln einer Person: lang genug fuer einen ganzen Leitfaden. */
+export const LINKEDIN_REGELN_LIMIT = 30_000;
+
+export const SPRACHE_TEXTE: Record<CaptionSprache, string> = {
+  de: "Deutsch",
+  en: "Englisch",
+  en_dach: "Englisch, Deutsch bei DACH-Themen",
+};
+
+/** null heisst: keine eigenen Regeln, der Standard gilt. */
+export function normalizeCaptionRegeln(roh: unknown): CaptionRegeln | null {
+  if (!roh || typeof roh !== "object" || Array.isArray(roh)) return null;
+  const q = roh as Record<string, unknown>;
+  const zahl = (wert: unknown, standard: number) => {
+    const n = Math.round(Number(wert));
+    return Number.isFinite(n) && n > 0 ? n : standard;
+  };
+  const max = Math.max(300, Math.min(CAPTION_HOECHSTENS, zahl(q.zeichen_max, CAPTION_STANDARD.zeichen_max)));
+  const min = Math.max(0, Math.min(max - 100, zahl(q.zeichen_min, 0)));
+  const sprache = String(q.sprache || "") in SPRACHE_TEXTE ? String(q.sprache) as CaptionSprache : "de";
+  return { zeichen_min: min, zeichen_max: max, sprache, fett: q.fett !== false };
+}
+
+/** Laengen-, Sprach- und Formatvorgabe fuer post_text. */
+export function captionRegelnSatz(r: CaptionRegeln | null | undefined): string {
+  const regeln = r || CAPTION_STANDARD;
+  const laenge = regeln.zeichen_min > 0
+    ? `${regeln.zeichen_min} bis ${regeln.zeichen_max} Zeichen, Leerzeichen und Zeilenumbrüche mitgezählt. Vor der Ausgabe zählen`
+    : `höchstens ${regeln.zeichen_max} Zeichen`;
+  const sprache = regeln.sprache === "en"
+    ? " post_text auf Englisch, die Slides bleiben deutsch."
+    : regeln.sprache === "en_dach"
+      ? " post_text auf Englisch. Auf Deutsch nur, wenn das Thema national im DACH-Raum spielt (deutsche Marken, deutsche Ereignisse, deutschsprachige Debatte). Die Slides bleiben deutsch."
+      : "";
+  const form = regeln.fett ? "" : " Reiner Text: keine Fettung, keine Unicode-Schrift, keine Hashtags, keine Links, keine Emojis.";
+  return `${laenge}.${sprache}${form}`;
+}
+
+/** Reiner Text: Sterne und Unicode-Fett zurueck in normale Buchstaben. */
+export function ohneFettung(text: string): string {
+  return ohneUnicodeFett(String(text || "").replace(/\*\*([^*\n]+)\*\*/g, "$1"));
+}
+
+export function linkedinRegelnBlock(regeln: string): string {
+  const text = String(regeln || "").trim();
+  if (!text) return "";
+  return `<linkedin_regeln>
+Handwerksregeln der Person für ihre Posts: Aufbau, Hook, Archetypen, harte Grenzen, Qualitätsprüfung. Sie gehen den allgemeinen Vorgaben zu post_text vor (Aufbau, Einstieg, Schluss, Formatierung). Was darin an einen Chat, an Rückfragen, an Dateien oder an Kommentare unter fremden Posts gerichtet ist, entfällt: hier entsteht nur post_text. Fehlt ein Beleg, wird nichts erfunden, sondern weggelassen. Die Qualitätsprüfung still durchgehen, bevor post_text ausgegeben wird.
+${text.slice(0, LINKEDIN_REGELN_LIMIT)}
+</linkedin_regeln>`;
+}
+
+/** Lesbare Fassung des Frameworks fuer die Einstellungen der Person. */
+export function tonfallFrameworkAnsicht(fw: TonfallFramework | null) {
+  if (!fw) return null;
+  const MERKMAL_TITEL: Record<string, string> = {
+    hook: "Einstieg", gliederung: "Gründe", zwischenfrage: "Zwischenfrage", schluss: "Schluss", kontrast: "Kontrast",
+  };
+  return {
+    merkmale: Object.entries(fw.karte).map(([merkmal, werte]) => {
+      const zaehler = new Map<string, number>();
+      for (const w of werte) zaehler.set(w, (zaehler.get(w) || 0) + 1);
+      return {
+        merkmal, titel: MERKMAL_TITEL[merkmal] || merkmal,
+        auspraegungen: [...zaehler].map(([wert, n]) => ({
+          wert, anteil: Math.round((n / werte.length) * 100), text: KARTEN_TEXTE[merkmal]?.[wert] || wert,
+        })),
+      };
+    }),
+    spielraum: fw.spielraum,
+    spuren: fw.spuren,
+    pruefung: fw.pruefung,
+  };
+}

@@ -1,4 +1,7 @@
-import { KARTEN_TEXTE, tonfallKartenBlock } from "./tonfall-framework.ts";
+import {
+  CAPTION_HOECHSTENS, KARTEN_TEXTE, LINKEDIN_REGELN_LIMIT, captionRegelnSatz, linkedinRegelnBlock, normalizeCaptionRegeln, ohneFettung,
+  tonfallKartenBlock, type CaptionRegeln,
+} from "./tonfall-framework.ts";
 // ---------------------------------------------------------------------------
 // Asset Studio
 //
@@ -123,6 +126,10 @@ export type LinkedinAnswers = {
   tone_of_voice: string;
   /** Die eigenen Posts mit den meisten Impressions, als Schreibvorbild. */
   tone_vorbilder: string[];
+  /** Handwerksregeln und Caption-Regeln der Person (nur "ai_tone").
+   *  Der Server setzt sie beim Erzeugen und friert sie ein. */
+  linkedin_regeln?: string;
+  caption_regeln?: CaptionRegeln | null;
   /** Tonfall-Framework (nur Personen mit Freischaltung): beim Erzeugen
    *  gezogene Variationskarte, Spuren und Spielraum. Der Server setzt sie. */
   tonfall_karte?: Record<string, string>;
@@ -1411,6 +1418,16 @@ export function fettUmlauteNormal(text: string): string {
   });
 }
 
+/** Caption des Modells: Laenge und Formatierung nach den Regeln der Person.
+ *  Etwas Luft ueber dem Hoechstwert, damit kein Satz mitten im Wort endet;
+ *  die Laenge ist dort ein Richtwert, kein Schnitt. */
+function captionText(value: unknown, answers: LinkedinAnswers): string {
+  const regeln = answers.caption_mode === "ai_tone" && answers.tone_of_voice ? answers.caption_regeln : null;
+  if (!regeln) return richText(value, 1_300);
+  const text = richText(value, Math.min(CAPTION_HOECHSTENS, regeln.zeichen_max + 400));
+  return regeln.fett ? text : ohneFettung(text);
+}
+
 function richText(value: unknown, max: number): string {
   return capMarkup(nbspPercent(
     fettUmlauteNormal(String(value ?? ""))
@@ -1709,7 +1726,7 @@ function choiceText(
 
 /** Laenge des hinterlegten Tonfalls. Genug fuer eine Handvoll Regeln und
  *  Beispielsaetze, zu wenig, um einen ganzen Beitrag zu schmuggeln. */
-export const TONE_OF_VOICE_LIMIT = 4_000;
+export const TONE_OF_VOICE_LIMIT = 8_000;
 /** Eigene LinkedIn-Posts: so lang wie LinkedIn erlaubt, drei als Vorbild. */
 export const REFERENZ_POST_LIMIT = 3_000;
 export const REFERENZ_VORBILDER = 3;
@@ -1783,6 +1800,8 @@ export function normalizeAssetAnswers(kind: AssetKind, raw: unknown): AssetAnswe
       tone_of_voice: freeText(pick(source, "tone_of_voice", "tonfall"), TONE_OF_VOICE_LIMIT),
       tone_vorbilder: (Array.isArray(record(source).tone_vorbilder) ? record(source).tone_vorbilder as unknown[] : [])
         .map((eintrag) => String(eintrag ?? "").trim().slice(0, REFERENZ_POST_LIMIT)).filter(Boolean).slice(0, REFERENZ_VORBILDER),
+      linkedin_regeln: freeText(pick(source, "linkedin_regeln"), LINKEDIN_REGELN_LIMIT),
+      caption_regeln: normalizeCaptionRegeln(record(source).caption_regeln),
       ...tonfallAntworten(record(source)),
     };
   }
@@ -3095,7 +3114,8 @@ function captionAuftrag(answers: LinkedinAnswers): string {
     const karte = answers.tonfall_karte && Object.keys(answers.tonfall_karte).length
       ? `\n${tonfallKartenBlock(answers.tonfall_karte, answers.tonfall_spuren || [], answers.tonfall_spielraum ?? 2)}`
       : "";
-    return `Caption im hinterlegten Tonfall schreiben. Der Tonfall gilt fuer post_text, nicht fuer die Slides:\n<tonfall>\n${answers.tone_of_voice}\n</tonfall>\n${anwendung}${karte}${vorbildBlock}`;
+    const regeln = linkedinRegelnBlock(answers.linkedin_regeln || "");
+    return `Caption im hinterlegten Tonfall schreiben. Der Tonfall gilt fuer post_text, nicht fuer die Slides:\n<tonfall>\n${answers.tone_of_voice}\n</tonfall>\n${anwendung}${regeln ? `\n${regeln}` : ""}${karte}${vorbildBlock}`;
   }
   return "Caption: sachlich, ohne Werbeton.";
 }
@@ -3259,6 +3279,8 @@ function linkedinPrompt(
   // Beim Privatprofil traegt das Asset kein ROOTS-Zeichen und keinen
   // ROOTS-Leistungsverweis; die Fusszeile kommt aus der Vorlage.
   const privat = answers.profile === "private";
+  // Eigene Caption-Regeln gelten nur, wenn die Person im eigenen Tonfall schreibt.
+  const eigeneRegeln = answers.caption_mode === "ai_tone" && Boolean(answers.tone_of_voice) && Boolean(answers.caption_regeln);
   const absender = privat ? asData(answers.design_footer_left, DESIGN_FOOTER_LIMIT) : "";
   const [coverVariant, endVariant] = carouselFrameKeys(answers.theme);
   const auftrag = [
@@ -3313,7 +3335,7 @@ takeaway: nur bei Varianten, die es zeichnen (K, L, S, T). Sonst die Pointe ins 
 footer_left: unten links. ${privat ? `${absender ? `Immer „${absender}“` : "Immer"} oder die belegte Artikelquelle` : "Immer „ROOTS Consultants“ oder die belegte Artikelquelle"}. NIE den Zielkunden. Die Domain rechts ist fest.
 image_hint: das Bildmotiv in Worten, nur bei C, D und J.
 slot_a bis slot_center: nur bei Infografiken, die diese Slots zeichnen.
-post_text: die Caption des Beitrags, 90 bis 180 Wörter und höchstens 1300 Zeichen. Drei bis sechs kurze Absätze. Erste Zeile: konkrete, keyword-klare Aussage statt Teaserfloskel. Danach Einordnung und belegter Nutzen für Marketingentscheider. ${answers.caption_mode === "ai_tone" && answers.tone_of_voice ? "Aufbau, Einstieg und Schluss nach dem Tonfall." : "Letzter Absatz: genau eine natürliche Gesprächsfrage oder Handlungsaufforderung."} Keine Ziffer und kein Zahlwort, die nicht im Artikel stehen.${carousel ? `
+post_text: die Caption des Beitrags, ${eigeneRegeln ? captionRegelnSatz(answers.caption_regeln) : "90 bis 180 Wörter und höchstens 1300 Zeichen."} Drei bis sechs kurze Absätze. Erste Zeile: konkrete, keyword-klare Aussage statt Teaserfloskel. Danach Einordnung und belegter Nutzen für Marketingentscheider. ${answers.caption_mode === "ai_tone" && answers.tone_of_voice ? "Aufbau, Einstieg und Schluss nach dem Tonfall." : "Letzter Absatz: genau eine natürliche Gesprächsfrage oder Handlungsaufforderung."} Keine Ziffer und kein Zahlwort, die nicht im Artikel stehen.${carousel ? `
 Der erste Slide setzt die These, die mittleren tragen je einen Gedanken, der letzte den Aufruf im sichtbaren Pointe-Feld der gewählten Variante.` : ""}
 </aufbau>
 ${SPRACHREGELN}
@@ -3490,7 +3512,7 @@ export const ASSET_SCHEMA_LINKEDIN = {
   type: "OBJECT",
   required: ["post_text", "slides"],
   properties: {
-    post_text: { type: "STRING", description: "Caption des Beitrags, höchstens 1300 Zeichen, Absätze bleiben Absätze." },
+    post_text: { type: "STRING", description: "Caption des Beitrags in der Länge laut <aufbau>, Absätze bleiben Absätze." },
     slides: {
       type: "ARRAY",
       description: "Ein Slide bei Single-Image, sonst die im Auftrag verlangte Anzahl, nicht mehr.",
@@ -4316,7 +4338,7 @@ function normalizeLinkedin(
   // geprueft; die Belegpflicht gilt weiter fuer alles, was das Modell schreibt.
   const eigenerText = answers.caption_mode === "custom" ? richText(answers.caption, 3_000) : "";
   const postText = eigenerText
-    || richText(raw.post_text, 1_300)
+    || captionText(raw.post_text, answers)
     || [kept[0].title, kept[0].takeaway || kept[0].subtitle].filter(Boolean).join("\n\n");
   rejectUnattested(
     [eigenerText ? "" : postText, ...kept.map(slidePlain)].join("\n"),

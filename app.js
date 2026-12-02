@@ -8,16 +8,16 @@ import { deriveSimpleHeaderState, simpleProgressCounts, simpleRunErrorPresentati
 import { advancedVersionLabel, simpleVersionDateLabel } from "./simple-view-state.mjs?v=20261013-5";
 import { ROOTS_PARENT_ORIGINS, externalUrlFromValue, hasExternalSource, parentOriginCandidates } from "./external-links.mjs?v=20261201-domain";
 import { paywallPillHtml } from "./paywall-pill.mjs?v=20260930-1";
-import { activateSimpleMode, deactivateSimpleMode, initSimpleMode, renderSimpleSettings, showSimpleView } from "./simple-mode.js?v=20261201-6";
+import { activateSimpleMode, deactivateSimpleMode, initSimpleMode, renderSimpleSettings, showSimpleView } from "./simple-mode.js?v=20261202-1";
 import { articleDisplayTitle, articleOriginalTitle } from "./article-title.mjs?v=20260930-1";
 // Das Asset-Studio legt sich als eigenes Overlay über das Artikel-Popup und
 // bekommt alles Nötige übergeben, damit es keine App-Interna anfassen muss.
-import { openAssetStudio, closeAssetStudio, laufendeEntwuerfeWiederherstellen } from "./asset-studio.js?v=20261201-6";
-import { fehlerKlartext } from "./fehler-klartext.mjs?v=20261201-6";
-import { openManualSignal } from "./manual-signal.js?v=20261201-6";
-import { initPerformanceDashboard } from "./dashboard-insights.js?v=20261201-6";
+import { openAssetStudio, closeAssetStudio, laufendeEntwuerfeWiederherstellen } from "./asset-studio.js?v=20261202-1";
+import { fehlerKlartext } from "./fehler-klartext.mjs?v=20261202-1";
+import { openManualSignal } from "./manual-signal.js?v=20261202-1";
+import { initPerformanceDashboard } from "./dashboard-insights.js?v=20261202-1";
 import { paintArticleAuthors, paintAssetAuthors } from "./asset-authors.mjs?v=20260830-1705";
-import { beiSignalFilter, initContentListe, signalPasst, zeigeContent } from "./content-liste.mjs?v=20261201-6";
+import { beiSignalFilter, initContentListe, signalPasst, zeigeContent } from "./content-liste.mjs?v=20261202-1";
 
 let sb = null;
 let sources = [];
@@ -343,6 +343,13 @@ function cacheEls() {
   els.toneInput = document.getElementById("tone-of-voice-input");
   els.toneStatus = document.getElementById("tone-of-voice-status");
   els.btnToneSave = document.getElementById("btn-tone-save");
+  els.linkedinRegelnInput = document.getElementById("linkedin-regeln-input");
+  els.captionMin = document.getElementById("caption-regeln-min");
+  els.captionMax = document.getElementById("caption-regeln-max");
+  els.captionSprache = document.getElementById("caption-regeln-sprache");
+  els.captionFett = document.getElementById("caption-regeln-fett");
+  els.tonfallRahmen = document.getElementById("tonfall-rahmen-inhalt");
+  els.tonfallRahmenStatus = document.getElementById("tonfall-rahmen-status");
   els.referenzListe = document.getElementById("referenz-posts-liste");
   els.bildStilAuswahl = document.getElementById("bild-stil-auswahl");
   els.bildStilVorschau = document.getElementById("bild-stil-vorschau");
@@ -2201,13 +2208,48 @@ function bindRootsSelectInfoTip(host) {
 // Einstellungen und ohne Benachrichtigung an das Team.
 let toneLoaded = false;
 
+// Alles zum eigenen Tonfall in einer Antwort: Stimme, LinkedIn-Regeln,
+// Caption-Regeln und (nur lesend) das Tonfall-Framework.
+function zeigeTonEinstellungen(res) {
+  const tone = String(res?.tone_of_voice || "");
+  els.toneInput.value = tone;
+  if (els.linkedinRegelnInput) els.linkedinRegelnInput.value = String(res?.linkedin_regeln || "");
+  const regeln = res?.caption_regeln || null;
+  if (els.captionMin) els.captionMin.value = regeln?.zeichen_min ? String(regeln.zeichen_min) : "";
+  if (els.captionMax) els.captionMax.value = regeln ? String(regeln.zeichen_max) : "";
+  if (els.captionSprache) els.captionSprache.value = regeln?.sprache || "de";
+  if (els.captionFett) els.captionFett.value = regeln && regeln.fett === false ? "nein" : "ja";
+  if (els.toneStatus) els.toneStatus.textContent = tone.trim() ? "" : "Noch nicht hinterlegt";
+  renderTonfallRahmen(res?.tonfall_framework || null);
+}
+
+function renderTonfallRahmen(fw) {
+  if (!els.tonfallRahmen) return;
+  if (els.tonfallRahmenStatus) els.tonfallRahmenStatus.textContent = fw ? "Aktiv" : "Nicht aktiv";
+  if (!fw) { els.tonfallRahmen.innerHTML = ""; return; }
+  const zeilen = (fw.merkmale || []).map((m) => `<dt>${escapeHtml(m.titel)}</dt><dd><ul>${(m.auspraegungen || [])
+    .map((a) => `<li>${escapeHtml(a.text)} <span class="anteil">${Number(a.anteil) || 0} %</span></li>`).join("")}</ul></dd>`).join("");
+  const spuren = (fw.spuren || []).length
+    ? `<dt>Spuren</dt><dd><ul>${fw.spuren.map((x) => `<li>${escapeHtml(x)}</li>`).join("")}</ul></dd>`
+    : "";
+  els.tonfallRahmen.innerHTML = `<dl>${zeilen}<dt>Spielraum</dt><dd>${Number(fw.spielraum) || 0} Vorgaben pro Post</dd>${spuren}<dt>Slop-Prüfung</dt><dd>${fw.pruefung ? "An" : "Aus"}</dd></dl>`;
+}
+
+/** Standardwerte heissen: keine eigenen Regeln. */
+function captionRegelnAusFormular() {
+  const min = Number(els.captionMin?.value || 0);
+  const max = Number(els.captionMax?.value || 0);
+  const sprache = els.captionSprache?.value || "de";
+  const fett = els.captionFett?.value !== "nein";
+  if (!min && !max && sprache === "de" && fett) return null;
+  return { zeichen_min: min, zeichen_max: max || 1300, sprache, fett };
+}
+
 async function loadToneOfVoice(force = false) {
   if (!els.toneInput || (toneLoaded && !force)) return;
   try {
-    const { tone_of_voice: tone } = await callApi("get_asset_tone");
-    els.toneInput.value = String(tone || "");
+    zeigeTonEinstellungen(await callApi("get_asset_tone"));
     toneLoaded = true;
-    if (els.toneStatus) els.toneStatus.textContent = String(tone || "").trim() ? "" : "Noch nicht hinterlegt";
   } catch (error) {
     if (els.toneStatus) els.toneStatus.textContent = error.message || "Konnte nicht geladen werden";
   }
@@ -2343,9 +2385,11 @@ async function saveToneOfVoice() {
   const value = els.toneInput.value.trim();
   try {
     els.btnToneSave.disabled = true;
-    const { tone_of_voice: tone } = await callApi("save_asset_tone", { tone_of_voice: value });
-    els.toneInput.value = String(tone || "");
-    if (els.toneStatus) els.toneStatus.textContent = String(tone || "").trim() ? "" : "Noch nicht hinterlegt";
+    zeigeTonEinstellungen(await callApi("save_asset_tone", {
+      tone_of_voice: value,
+      linkedin_regeln: String(els.linkedinRegelnInput?.value || "").trim(),
+      caption_regeln: captionRegelnAusFormular(),
+    }));
     toast("Tone of Voice gespeichert");
   } catch (error) {
     toast(error.message, "err");

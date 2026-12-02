@@ -65,3 +65,50 @@ test("Kontrast: Karte ohne Kontrast meldet schon einen, sonst erst den zweiten",
   const zwei = `${einer} Ikea baut keine neue Infrastruktur, sondern nutzt Daten.`;
   assert.match(captionSlopBefunde(zwei, { kontrast: "ja" }).join(), /Mehr als ein Kontrast/);
 });
+
+import { captionRegelnSatz, normalizeCaptionRegeln, ohneFettung, linkedinRegelnBlock, tonfallFrameworkAnsicht } from "../supabase/functions/signal-layer/tonfall-framework.ts";
+import * as studioBackend from "../supabase/functions/signal-layer/asset-studio.ts";
+
+test("Caption-Regeln: ohne Eintrag Standard, Rods Werte bleiben erhalten", () => {
+  assert.equal(normalizeCaptionRegeln(null), null);
+  const rod = normalizeCaptionRegeln({ zeichen_min: 1300, zeichen_max: 1900, sprache: "en_dach", fett: false });
+  assert.deepEqual(rod, { zeichen_min: 1300, zeichen_max: 1900, sprache: "en_dach", fett: false });
+  assert.equal(normalizeCaptionRegeln({ zeichen_max: 99999, sprache: "fr" }).zeichen_max, 3000);
+  assert.equal(normalizeCaptionRegeln({ zeichen_max: 99999, sprache: "fr" }).sprache, "de");
+  const satz = captionRegelnSatz(rod);
+  assert.match(satz, /1300 bis 1900 Zeichen/);
+  assert.match(satz, /auf Englisch/);
+  assert.match(satz, /keine Fettung/);
+  assert.equal(ohneFettung("𝗛𝗶 **you**"), "Hi you");
+  assert.equal(linkedinRegelnBlock("  "), "");
+});
+
+test("Rods Regeln landen im Prompt und die Caption bleibt reiner Text", () => {
+  const a = studioBackend.normalizeAssetAnswers("linkedin", {
+    asset_type: "single", variant: "B", caption: "ai_tone", linkedin_regeln: "Hook within 210 characters.",
+    caption_regeln: { zeichen_min: 1300, zeichen_max: 1900, sprache: "en", fett: false },
+  });
+  a.tone_of_voice = "Lead with the point.";
+  const prompt = studioBackend.buildAssetPrompt("linkedin", { headline_de: "S" }, { title: "A" }, a);
+  assert.match(prompt, /<linkedin_regeln>[\s\S]*Hook within 210 characters\./);
+  assert.match(prompt, /post_text: die Caption des Beitrags, 1300 bis 1900 Zeichen/);
+  const lang = "Satz. ".repeat(320);
+  const payload = studioBackend.normalizeAssetPayload("linkedin", JSON.stringify({
+    theme: "light", post_text: `𝗛𝗼𝗼𝗸 **fett**\n\n${lang}`,
+    slides: [{ variant: "B", kicker: "MARKE", title: "Eine These mit Verb.", subtitle: "Ein Argument.", footer_left: "ROOTS" }],
+  }), a, { articleText: "Hook fett Satz" });
+  assert.ok(payload.post_text.startsWith("Hook fett"));
+  assert.ok(payload.post_text.length > 1300 && payload.post_text.length <= 2300);
+
+  // Ohne eigene Regeln bleibt alles wie bisher.
+  const ohne = studioBackend.normalizeAssetAnswers("linkedin", { asset_type: "single", caption: "ai_tone" });
+  ohne.tone_of_voice = "Kurz.";
+  assert.match(studioBackend.buildAssetPrompt("linkedin", { headline_de: "S" }, { title: "A" }, ohne), /90 bis 180 Wörter und höchstens 1300 Zeichen/);
+});
+
+test("Framework-Ansicht zeigt Anteile in Klartext", () => {
+  const sicht = tonfallFrameworkAnsicht(normalizeTonfallFramework({ karte: { hook: ["frage", "frage", "szene", "behauptung"] }, spuren: ["Kurzer Nachsatz."] }));
+  assert.equal(sicht.merkmale[0].titel, "Einstieg");
+  assert.deepEqual(sicht.merkmale[0].auspraegungen.map((x) => x.anteil), [50, 25, 25]);
+  assert.equal(tonfallFrameworkAnsicht(null), null);
+});
