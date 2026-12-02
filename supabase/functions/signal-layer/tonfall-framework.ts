@@ -466,7 +466,11 @@ export function gegenpruefungBefunde(roh: unknown): string[] {
     ? (roh as { abweichungen: Record<string, unknown>[] }).abweichungen : [];
   return liste
     .filter((a) => a && (a.schwere === "hoch" || a.schwere === "mittel"))
-    .map((a) => `${String(a.regel || "Einstellung").slice(0, 120)}: „${String(a.stelle || "").slice(0, 120)}“. ${String(a.korrektur || "").slice(0, 240)}`.trim())
+    .map((a) => {
+      const regel = String(a.regel || "Einstellung").trim().replace(/[.:;,\s]+$/, "").slice(0, 120);
+      const stelle = String(a.stelle || "").trim().replace(/^[„"“]+|[“"”]+$/g, "").slice(0, 120);
+      return `${regel}: „${stelle}“. ${String(a.korrektur || "").trim().slice(0, 240)}`.trim();
+    })
     .slice(0, 8);
 }
 

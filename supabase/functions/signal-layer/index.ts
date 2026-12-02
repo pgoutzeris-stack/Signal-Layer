@@ -8195,7 +8195,7 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
           prompt: buildCaptionReparaturPrompt(caption(), befunde, tonAntworten.tone_of_voice, formSatz),
           schema: CAPTION_REPARATUR_SCHEMA, maxOutputTokens: 3_000, temperature: 0.5,
           thinkingLevel: "low", reasoningEffort: "low", attempts: 1,
-          timeoutMs: Math.min(90_000, assetPhaseRemainingMs(isolateStartedAt) - 15_000),
+          timeoutMs: Math.min(90_000, assetPhaseRemainingMs(isolateStartedAt) - 5_000),
         });
         await recordStandaloneAiUsage(art, CAPTION_MODELL, antwort.ok ? "success" : "error", { ...antwort.usage, assetId });
         const roh = String(parse(antwort.text)?.post_text || "").trim();
@@ -8213,7 +8213,7 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
           }),
           schema: GEGENPRUEFUNG_SCHEMA, maxOutputTokens: 3_000, temperature: 0,
           thinkingLevel: "low", reasoningEffort: "low", attempts: 1,
-          timeoutMs: Math.min(75_000, assetPhaseRemainingMs(isolateStartedAt) - 10_000),
+          timeoutMs: Math.min(75_000, assetPhaseRemainingMs(isolateStartedAt) - 5_000),
         });
         await recordStandaloneAiUsage(art, PRUEF_MODELL, antwort.ok ? "success" : "error", { ...antwort.usage, assetId });
         const roh = antwort.ok ? parse(antwort.text) : null;
@@ -8223,7 +8223,7 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
 
       // 1. Opus schreibt die Caption.
       if (!erledigt("caption_schritt")) {
-        const zeit = await zeitFuer(85_000, "caption_schritt");
+        const zeit = await zeitFuer(50_000, "caption_schritt");
         if (zeit === "uebergeben") return;
         if (zeit === "ja") {
           try {
@@ -8233,7 +8233,7 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
               prompt: buildCaptionPrompt(tonAntworten, signalForAsset as AssetSignalInput, assetArticle as AssetArticleInput),
               schema: CAPTION_REPARATUR_SCHEMA, maxOutputTokens: 4_000, temperature: 0.6,
               thinkingLevel: "low", reasoningEffort: "low", attempts: 1,
-              timeoutMs: Math.min(120_000, assetPhaseRemainingMs(isolateStartedAt) - 15_000),
+              timeoutMs: Math.min(120_000, assetPhaseRemainingMs(isolateStartedAt) - 5_000),
             });
             const kosten = await recordStandaloneAiUsage("asset_caption", CAPTION_MODELL, antwort.ok ? "success" : "error", { ...antwort.usage, assetId });
             const roh = String(parse(antwort.text)?.post_text || "");
@@ -8256,7 +8256,7 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
 
       // 2. Musterpruefung (KI-Bauarten, Zahlen im Zusammenhang) mit Reparatur.
       if (tonAntworten.tonfall_pruefung !== false && !erledigt("tonfall_pruefung")) {
-        const zeit = await zeitFuer(50_000, "tonfall_pruefung");
+        const zeit = await zeitFuer(35_000, "tonfall_pruefung");
         if (zeit === "uebergeben") return;
         if (zeit === "ja") {
           const befunde = captionSlopBefunde(caption(), tonAntworten.tonfall_karte || {}, assetContext.articleText);
@@ -8278,62 +8278,64 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
         }
       }
 
-      // 3. Gegenpruefung mit GPT-5.4 gegen die Einstellungen der Person.
-      if (!erledigt("gegenpruefung")) {
-        const zeit = await zeitFuer(80_000, "gegenpruefung");
-        if (zeit === "uebergeben") return;
-        if (zeit === "ja") {
+      // 3. Gegenpruefung mit GPT-5.4 gegen die Einstellungen der Person,
+      //    danach bis zu zwei Runden: Opus behebt, GPT prueft nach.
+      //    Ereignisse: gegenpruefung, gegen_reparatur, gegenpruefung_2,
+      //    gegen_reparatur_2, gegenpruefung_3.
+      const PRUEF_RUNDEN = 2;
+      const pruefName = (i: number) => i === 1 ? "gegenpruefung" : `gegenpruefung_${i}`;
+      const repName = (i: number) => i === 1 ? "gegen_reparatur" : `gegen_reparatur_${i}`;
+      let letzte: Record<string, unknown> | null = null;
+      let reparaturGeaendert = false;
+      /** Gilt das letzte Urteil fuer die aktuelle Caption? */
+      let urteilAktuell = false;
+      for (let runde = 1; runde <= PRUEF_RUNDEN + 1; runde += 1) {
+        const pName = pruefName(runde);
+        if (!erledigt(pName)) {
+          const zeit = await zeitFuer(35_000, pName);
+          if (zeit === "uebergeben") return;
+          if (zeit === "auslassen") break;
           try {
             const r = await gptPruefung("asset_caption_gegenpruefung");
-            loggen("gegenpruefung", r.ok ? { n: r.befunde.length, befunde: r.befunde } : { fehler: r.fehler });
+            loggen(pName, r.ok ? { n: r.befunde.length, befunde: r.befunde } : { fehler: r.fehler });
           } catch (fehler) {
-            loggen("gegenpruefung", { fehler: String(fehler).slice(0, 160) });
+            loggen(pName, { fehler: String(fehler).slice(0, 160) });
           }
         }
-      }
-      const erste = ereignis("gegenpruefung").pop();
-      const ersteBefunde = erste && Array.isArray(erste.befunde) ? erste.befunde as string[] : [];
-
-      // 4. Deutliche Abweichungen sofort beheben und einmal nachpruefen.
-      if (ersteBefunde.length && !erledigt("gegen_reparatur")) {
-        const zeit = await zeitFuer(60_000, "gegen_reparatur");
-        if (zeit === "uebergeben") return;
-        if (zeit === "ja") {
+        letzte = ereignis(pName).pop() || null;
+        urteilAktuell = Boolean(letzte && !letzte.fehler);
+        const befunde = letzte && Array.isArray(letzte.befunde) ? letzte.befunde as string[] : [];
+        if (!befunde.length || letzte?.fehler || runde > PRUEF_RUNDEN) break;
+        const rName = repName(runde);
+        if (!erledigt(rName)) {
+          const zeit = await zeitFuer(30_000, rName);
+          if (zeit === "uebergeben") return;
+          if (zeit === "auslassen") break;
           try {
-            const neu = await opusReparatur(ersteBefunde, "asset_caption_gegenreparatur");
+            const neu = await opusReparatur(befunde, "asset_caption_gegenreparatur");
             if (neu) setzeCaption(neu);
-            loggen("gegen_reparatur", { geaendert: Boolean(neu) });
+            loggen(rName, { geaendert: Boolean(neu) });
           } catch (fehler) {
-            loggen("gegen_reparatur", { geaendert: false, grund: String(fehler).slice(0, 160) });
+            loggen(rName, { geaendert: false, grund: String(fehler).slice(0, 160) });
           }
         }
-      }
-      const reparatur = ereignis("gegen_reparatur").pop();
-      if (reparatur?.geaendert && !erledigt("gegenpruefung_2")) {
-        const zeit = await zeitFuer(80_000, "gegenpruefung_2");
-        if (zeit === "uebergeben") return;
-        if (zeit === "ja") {
-          try {
-            const r = await gptPruefung("asset_caption_gegenpruefung");
-            loggen("gegenpruefung_2", r.ok ? { n: r.befunde.length, befunde: r.befunde } : { fehler: r.fehler });
-          } catch (fehler) {
-            loggen("gegenpruefung_2", { fehler: String(fehler).slice(0, 160) });
-          }
-        }
+        const rep = ereignis(rName).pop();
+        if (!rep?.geaendert) break; // nichts geaendert: das letzte Urteil gilt
+        reparaturGeaendert = true;
+        urteilAktuell = false;
       }
 
-      // Ergebnis fuer die Pill. Rot nur, wenn nach der Reparatur noch deutliche
-      // Abweichungen bleiben. Ohne Gegenpruefung (Ausfall) bleibt sie gruen.
-      const letzte = ereignis("gegenpruefung_2").pop() || (reparatur?.geaendert ? null : erste);
-      const rest = letzte && Array.isArray(letzte.befunde) ? letzte.befunde as string[] : [];
-      const geprueft = Boolean(letzte && !letzte.fehler);
+      // Ergebnis fuer die Pill. Rot nur, wenn das letzte Urteil ueber die
+      // aktuelle Caption deutliche Abweichungen zeigt. Ohne Urteil bleibt sie gruen.
+      const rest = urteilAktuell && letzte && Array.isArray(letzte.befunde) ? letzte.befunde as string[] : [];
+      const geprueft = urteilAktuell;
       (payload as Record<string, unknown>).caption_pruefung = {
         status: rest.length ? "auffaellig" : "ok",
         geprueft,
         schreibmodell: SCHREIB_MODELL_NAME,
         pruefmodell: PRUEF_MODELL_NAME,
         befunde: rest,
-        repariert: Boolean(reparatur?.geaendert) || erledigt("tonfall_repariert"),
+        repariert: reparaturGeaendert || erledigt("tonfall_repariert"),
         fingerabdruck: captionFingerabdruck(caption()),
       };
     }
