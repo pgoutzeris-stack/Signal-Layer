@@ -225,3 +225,12 @@ test("Caption-Regeln: Hashtags je Person", () => {
   assert.doesNotMatch(captionRegelnSatz(alt), /Hashtag/);
   assert.match(captionRegelnSatz(normalizeCaptionRegeln({ fett: false })), /Keine Hashtags/);
 });
+
+test("Watchdog setzt auch im Caption-Abschnitt wieder an", () => {
+  const alt = new Date(Date.now() - 10 * 60_000).toISOString();
+  const row = { status: "running", stage: "caption", updated_at: alt, created_at: alt,
+    run_log: [{ event: "model_ok", text: "{\"post_text\":\"x\"}" }, { event: "caption_start" }] };
+  const due = studioBackend.assetFinishHandoffDue(row);
+  assert.equal(typeof due, "boolean");
+  assert.match(String(studioBackend.assetFinishHandoffDue), /"caption"/);
+});

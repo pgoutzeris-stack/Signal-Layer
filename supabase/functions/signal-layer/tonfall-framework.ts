@@ -457,7 +457,7 @@ export function buildGegenpruefungPrompt(k: {
   return `Du prüfst eine LinkedIn-Caption gegen die Schreib-Einstellungen einer Person. Ein anderes Modell hat sie geschrieben. Melde nur, was deutlich von den Einstellungen abweicht oder sachlich nicht gedeckt ist. Geschmacksfragen und Formulierungen, die man auch anders machen könnte, sind keine Abweichung.
 
 Schwere:
-- hoch: klarer Verstoß gegen eine ausdrückliche Regel (verbotenes Wort oder Muster, falsche Sprache, Länge deutlich außerhalb der Vorgabe, verbotene Formatierung, Hashtags/Emojis/Links wo verboten) oder eine Aussage, Zahl, ein Name oder Zitat, das nicht im Artikel steht oder dort etwas anderes bedeutet.
+- hoch: klarer Verstoß gegen eine ausdrückliche Regel (verbotenes Wort oder Muster, falsche Sprache, Länge mehr als 10 Prozent außerhalb der Vorgabe (die Zeichenzahl steht am caption-Tag), verbotene Formatierung, Hashtags/Emojis/Links wo verboten) oder eine Aussage, Zahl, ein Name oder Zitat, das nicht im Artikel steht oder dort etwas anderes bedeutet.
 - mittel: deutlich hörbare Abweichung von der Stimme oder vom vorgegebenen Aufbau, die eine Leserin, die die Person kennt, sofort bemerken würde. Dazu zählt ein abgehackter Satzrhythmus: mehrere kurze Hauptsätze oder Fragmente hintereinander ohne Übergang, wo der Tonfall verbundene Sätze vorsieht.
 Das Medium in <quelle> ist die belegte Quelle des Artikels. Es zu nennen („laut Bild“, „wie Bild berichtet“) ist richtig und keine Abweichung.
 - gering: alles andere. Gering nur melden, wenn es wirklich auffällt.
@@ -471,7 +471,7 @@ ${k.quelle ? `<quelle>\n${k.quelle}\n</quelle>\n` : ""}<artikel>
 ${k.artikel.slice(0, 14000)}
 </artikel>
 
-<caption zeichen="${k.caption.length}">
+<caption zeichen="${Array.from(k.caption).length}">
 ${k.caption}
 </caption>
 

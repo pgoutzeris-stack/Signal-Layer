@@ -7237,7 +7237,9 @@ export function assetFinishHandoffDue(
   if (assetKeepablePayload(row) && (stage === "fuellen" || stage === "bilder") && !assetMemoImagesIncomplete(row)) {
     return false;
   }
-  if (!["pruefen", "bilder", "fuellen", "modell"].includes(stage)) return false;
+  // "caption": Isolat starb im Caption-Schritt; finish_asset setzt am letzten
+  // gespeicherten Schritt wieder an (Pano, Jysk-Entwurf 02.12.2026).
+  if (!["pruefen", "bilder", "fuellen", "modell", "caption"].includes(stage)) return false;
   return assetHeartbeatAgeMs(row.updated_at || row.created_at, nowMs) >= ASSET_FINISH_HANDOFF_AFTER_MS;
 }
 

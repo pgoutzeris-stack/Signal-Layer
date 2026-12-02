@@ -8177,7 +8177,9 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
     if (tonAntworten && captionEigenerSchritt(tonAntworten) && payload) {
       if (!erledigtVorher(runLog, "stage_caption")) { loggen("stage_caption"); await abschnitt("caption"); }
       /** Start eines Schritts mit Modell, damit der Fortschritt es nennt. */
-      const beginne = async (name: string, model: string) => { loggen(`${name}_start`, { model }); await persist({}); };
+      // Mit der Nutzlast: stirbt das Isolat im Schritt, setzt finish_asset
+      // mit der Caption des letzten fertigen Schritts wieder an.
+      const beginne = async (name: string, model: string) => { loggen(`${name}_start`, { model }); await persist({ payload }); };
       const ereignis = (name: string) => runLog.filter((e) => String(e.event || "") === name);
       const erledigt = (name: string) => ereignis(name).length > 0;
       const caption = () => String((payload as Record<string, unknown>).post_text || "");
@@ -8199,7 +8201,8 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
         const schluessel = await modelApiKey(CAPTION_MODELL);
         const antwort = await callJsonModel({
           model: CAPTION_MODELL, apiKey: schluessel,
-          prompt: buildCaptionReparaturPrompt(caption(), befunde, tonAntworten.tone_of_voice, formSatz),
+          prompt: buildCaptionReparaturPrompt(caption(), befunde, tonAntworten.tone_of_voice,
+            formSatz ? `${formSatz}\nDie Caption hat jetzt ${Array.from(caption()).length} Zeichen.${tonAntworten.caption_regeln ? ` Ziel: ${tonAntworten.caption_regeln.zeichen_min ? `${tonAntworten.caption_regeln.zeichen_min} bis ` : "höchstens "}${tonAntworten.caption_regeln.zeichen_max} Zeichen. Zähle vor der Ausgabe.` : ""}` : ""),
           schema: CAPTION_REPARATUR_SCHEMA, maxOutputTokens: 3_000, temperature: 0.5,
           thinkingLevel: "low", reasoningEffort: "low", attempts: 2,
           timeoutMs: Math.min(90_000, assetPhaseRemainingMs(isolateStartedAt) - 5_000),
