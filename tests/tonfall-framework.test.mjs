@@ -138,3 +138,17 @@ test("Slop-Prüfung: nicht-nur-Kontrast und Listen-Etikett", () => {
   assert.match(b, /Kontrast/);
   assert.match(b, /Etikett vor der Liste/);
 });
+
+test("Zahlen im Zusammenhang: Zahl aus dem Artikel in neuem Sinn", async () => {
+  const { zahlenZusammenhangBefunde } = await import("../supabase/functions/signal-layer/tonfall-framework.ts");
+  const artikel = "Der Truck bringt Adventsstimmung in 25 deutsche Städte. Das sind zehn mehr als im vergangenen Jahr. Seit mehr als 25 Jahren ist der Truck unterwegs. Drei Kinder winkten.";
+  const gut = "Dieses Jahr sind es 25 Städte, zehn mehr als im Vorjahr. Der Truck fährt seit 25 Jahren.\n\nDrei Dinge, die Marken mitnehmen:";
+  assert.deepEqual(zahlenZusammenhangBefunde(gut, artikel), []);
+  const schlecht = "Ein Termin baut mehr Bindung auf als zehn einmalige Kampagnen. Anders als nach drei Wochen.";
+  const b = zahlenZusammenhangBefunde(schlecht, artikel).join("\n");
+  assert.match(b, /„zehn“/);
+  assert.match(b, /„drei“/);
+  // Zahlen, die gar nicht im Artikel stehen, prüft die Belegprüfung.
+  assert.deepEqual(zahlenZusammenhangBefunde("Sieben Wochen später.", artikel), []);
+  assert.match(captionSlopBefunde(schlecht, {}, artikel).join("\n"), /anderem Zusammenhang/);
+});

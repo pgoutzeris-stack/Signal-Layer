@@ -135,7 +135,7 @@ const FLOSKELN = [
 ];
 
 /** Liefert Befunde in Klartext. Leere Liste heisst: nichts gefunden. */
-export function captionSlopBefunde(caption: string, karte: TonfallKarte = {}): string[] {
+export function captionSlopBefunde(caption: string, karte: TonfallKarte = {}, artikel = ""): string[] {
   const text = ohneUnicodeFett(caption);
   const befunde: string[] = [];
   const saetze = text.split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
@@ -191,6 +191,7 @@ export function captionSlopBefunde(caption: string, karte: TonfallKarte = {}): s
   if (hookWorte.length >= 2 && wiederholt.length >= 2 && wiederholt.length / hookWorte.length >= 0.6) {
     befunde.push("Der Hook wird später fast wörtlich wiederholt. Die Wiederholung streichen oder neu fassen.");
   }
+  if (artikel) befunde.push(...zahlenZusammenhangBefunde(caption, artikel));
   return befunde;
 }
 
@@ -313,4 +314,73 @@ export function tonfallFrameworkAnsicht(fw: TonfallFramework | null) {
     spuren: fw.spuren,
     pruefung: fw.pruefung,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Zahlen im Zusammenhang
+// ---------------------------------------------------------------------------
+//
+// Die Belegpruefung fragt nur, ob eine Zahl im Artikel vorkommt. Opus schrieb
+// „mehr Bindung als zehn einmalige Kampagnen“, weil im Artikel „zehn mehr“
+// (Staedte) stand. Hier zaehlt, ob das Wort nach der Zahl auch im Artikel
+// neben derselben Zahl steht.
+
+const ZAHLWOERTER: Record<string, string> = {
+  zwei: "2", drei: "3", vier: "4", "fünf": "5", sechs: "6", sieben: "7", acht: "8", neun: "9", zehn: "10",
+  elf: "11", "zwölf": "12", zwanzig: "20", dreißig: "30", hundert: "100", tausend: "1000",
+  two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10",
+  eleven: "11", twelve: "12", twenty: "20", thirty: "30", hundred: "100", thousand: "1000",
+};
+/** Zaehlen die eigene Liste, nicht die Welt: „Drei Dinge, die …“. */
+const ZAEHL_NOMEN = /^(?:dinge|punkte|gründe|lehren|fragen|thesen|beispiele|wege|schritte|ebenen|hebel|things|points|reasons|lessons|questions|ways|steps)$/i;
+const FUELL = /^(?:mehr|weniger|als|der|die|das|den|dem|des|ein|eine|einen|und|oder|von|bis|mal|the|of|and|or|more|than|a|an|to|in|im|in|auf|für)$/i;
+
+function zahlSchluessel(token: string): string {
+  const t = token.toLowerCase().replace(/[.,](?=\d{3}\b)/g, "");
+  return /^\d+$/.test(t) ? t : (ZAHLWOERTER[t] || "");
+}
+
+/** Anfang des Worts, bei langen Komposita auch das Ende („Vorjahr“ zu „Jahr“). */
+function staemme(wort: string): string[] {
+  const w = wort.toLowerCase();
+  const out = [w.slice(0, Math.max(4, Math.min(6, w.length - 1)))];
+  if (w.length >= 7) out.push(w.slice(-4));
+  return out;
+}
+
+export function zahlenZusammenhangBefunde(caption: string, artikel: string): string[] {
+  const text = ohneUnicodeFett(caption);
+  const quelle = String(artikel || "").replace(/ /g, " ");
+  if (!quelle.trim()) return [];
+  const zahlRe = new RegExp(`\\b(\\d{1,3}(?:[.,]\\d{3})*|\\d+|${Object.keys(ZAHLWOERTER).join("|")})\\b`, "gi");
+  // Wo steht welche Zahl im Artikel?
+  const stellen = new Map<string, number[]>();
+  for (const m of quelle.matchAll(zahlRe)) {
+    const k = zahlSchluessel(m[1]);
+    if (k) stellen.set(k, [...(stellen.get(k) || []), m.index || 0]);
+  }
+  const befunde: string[] = [];
+  for (const m of text.matchAll(zahlRe)) {
+    const k = zahlSchluessel(m[1]);
+    const orte = stellen.get(k);
+    if (!k || !orte) continue; // nicht im Artikel: das prueft die Belegpruefung
+    const davor = text.slice(Math.max(0, (m.index || 0) - 1), m.index || 0);
+    if (/^\d$/.test(m[1]) && /\n|^$/.test(davor) && /^\s*\./.test(text.slice((m.index || 0) + m[1].length))) continue; // „1.“ als Gliederung
+    const danach = text.slice((m.index || 0) + m[1].length).split(/[.!?:;\n]/)[0];
+    const inhalt = (s: string) => (s.match(/[A-Za-zÄÖÜäöüß-]{3,}/g) || []).filter((w) => !FUELL.test(w));
+    const worte = inhalt(danach).slice(0, 2);
+    if (!worte.length || ZAEHL_NOMEN.test(worte[0])) continue;
+    // Bezug davor zaehlt auch: „25 Städte, zehn mehr als im Vorjahr“.
+    const satzDavor = text.slice(0, m.index || 0).split(/[.!?:;\n]/).pop() || "";
+    const bezug = [...worte, ...inhalt(satzDavor).slice(-2)];
+    const passt = orte.some((ort) => {
+      const fenster = quelle.slice(Math.max(0, ort - 120), ort + 120).toLowerCase();
+      return bezug.some((w) => staemme(w).some((st) => fenster.includes(st)));
+    });
+    if (!passt) {
+      const stelle = text.slice(m.index || 0, (m.index || 0) + m[1].length + danach.length).trim().slice(0, 70);
+      befunde.push(`Die Zahl „${m[1]}“ steht im Artikel nur in anderem Zusammenhang („${stelle}“). Den Satz ohne diese Zahl formulieren.`);
+    }
+  }
+  return [...new Set(befunde)];
 }
