@@ -1810,6 +1810,7 @@ body.as-asset-fullscreen .review-track-popover{visibility:hidden!important; poin
 #as-overlay .as-tone-pill.is-off{background:#fee2e2; color:#991b1b; border:0; cursor:pointer; font-family:inherit;}
 #as-overlay .as-tone-pill + .as-knopfgruppe{margin-left:6px;}
 #as-overlay .as-bildinfo-befunde{margin:0; padding-left:1.1rem; font-size:12px; color:#991b1b;}
+#as-overlay .as-bildinfo-hinweise{margin:0; padding-left:1.1rem; font-size:12px; color:#475569;}
 @media (max-width:900px){
   #as-overlay .as-linkedin-post{grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto;}
   #as-overlay .as-linkedin-col{border-right:0; border-bottom:1px solid #edf2f7; max-height:55vh;}
@@ -2283,7 +2284,7 @@ import {
 // Nur noch für die beiden festen Porträts. Der Referenzinhalt selbst wandert
 // nie in ein erzeugtes Memo.
 import { MEMO_EXAMPLE } from "./memo-example.js?v=20261013-5";
-import { assetEtaLabel, assetEtaProgressPct, assetEtaRemainingMs, assetEtaStagesFromLog } from "./asset-eta.mjs?v=20261202-5";
+import { assetEtaLabel, assetEtaProgressPct, assetEtaRemainingMs, assetEtaStagesFromLog } from "./asset-eta.mjs?v=20261202-6";
 import { fehlerKlartext } from "./fehler-klartext.mjs?v=20261125-1";
 
 /* ─────────────────────────  Einstieg  ───────────────────────── */
@@ -6461,7 +6462,8 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
       const offen = offeneCaptionBefunde();
       const geaendert = p.fingerabdruck !== captionFingerabdruck(state.postText || "");
       const urteil = geaendert ? "Caption seit der Prüfung geändert" : offen.length ? "Abweichungen" : p.geprueft === false ? "Nicht geprüft" : "Bestanden";
-      return `<div class="as-bildinfo-text"><span>Gegenprüfung ${esc(p.pruefmodell || "")}</span><p><b>${esc(urteil)}</b>${p.repariert ? " · vor der Ausgabe korrigiert" : ""}</p>${offen.length ? `<ul class="as-bildinfo-befunde">${offen.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>` : ""}</div>`;
+      const hinweise = !geaendert && Array.isArray(p.hinweise) ? p.hinweise : [];
+      return `<div class="as-bildinfo-text"><span>Gegenprüfung ${esc(p.pruefmodell || "")}</span><p><b>${esc(urteil)}</b>${p.repariert ? " · vor der Ausgabe korrigiert" : ""}</p>${offen.length ? `<ul class="as-bildinfo-befunde">${offen.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>` : ""}${hinweise.length ? `<p>Hinweise</p><ul class="as-bildinfo-hinweise">${hinweise.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>` : ""}</div>`;
     };
     const zeichne = () => {
       bildInfo.innerHTML = `

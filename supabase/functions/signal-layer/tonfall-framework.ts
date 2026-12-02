@@ -478,6 +478,13 @@ ${k.caption}
 Antworte nur mit JSON nach dem Schema: {"abweichungen": [{"schwere": "...", "regel": "...", "stelle": "...", "korrektur": "..."}]}`;
 }
 
+/** Nur die schweren Befunde (hoch): sie allein machen die Pill rot. */
+export function gegenpruefungSchwer(roh: unknown): string[] {
+  const liste = roh && typeof roh === "object" && Array.isArray((roh as Record<string, unknown>).abweichungen)
+    ? (roh as { abweichungen: Record<string, unknown>[] }).abweichungen : [];
+  return gegenpruefungBefunde({ abweichungen: liste.filter((a) => a && a.schwere === "hoch") });
+}
+
 /** Hoch und mittel werden repariert; gering bleibt still. */
 export function gegenpruefungBefunde(roh: unknown): string[] {
   const liste = roh && typeof roh === "object" && Array.isArray((roh as Record<string, unknown>).abweichungen)

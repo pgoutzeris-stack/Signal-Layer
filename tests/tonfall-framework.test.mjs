@@ -234,3 +234,14 @@ test("Watchdog setzt auch im Caption-Abschnitt wieder an", () => {
   assert.equal(typeof due, "boolean");
   assert.match(String(studioBackend.assetFinishHandoffDue), /"caption"/);
 });
+
+test("Rot nur bei schweren Befunden", async () => {
+  const fw = await import("../supabase/functions/signal-layer/tonfall-framework.ts");
+  const roh = { abweichungen: [
+    { schwere: "mittel", regel: "Schluss", stelle: "x", korrektur: "y" },
+    { schwere: "hoch", regel: "Unbelegt", stelle: "z", korrektur: "w" },
+  ] };
+  assert.equal(fw.gegenpruefungBefunde(roh).length, 2);
+  assert.deepEqual(fw.gegenpruefungSchwer(roh).length, 1);
+  assert.match(fw.gegenpruefungSchwer(roh)[0], /^Unbelegt/);
+});

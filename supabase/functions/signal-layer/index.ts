@@ -3,7 +3,7 @@ import { baueDebugMail, baueDigest, type DigestSignal } from "./digest.ts";
 import { PERSON_RESEARCH_VERSION, PERSON_UNCERTAIN, PERSON_VERIFY_MODEL, PERSON_GOOGLE_MODEL, PersonUncertain, resolvePersonTarget, visiblePersonResearch, researchPerson, sourceUrl } from "./person-research.ts";
 import { assetUsageSummary } from "./asset-usage.ts";
 import { OPENAI_BILD_STANDARD, openaiBild, openaiBildKostenUsd } from "./openai-bild.ts";
-import { CAPTION_REPARATUR_SCHEMA, GEGENPRUEFUNG_SCHEMA, LINKEDIN_REGELN_LIMIT, PRUEF_MODELL, PRUEF_MODELL_NAME, SCHREIB_MODELL_NAME, buildCaptionReparaturPrompt, buildGegenpruefungPrompt, captionFingerabdruck, captionRegelnSatz, captionSlopBefunde, gegenpruefungBefunde, karteKlartext, normalizeCaptionRegeln, normalizeTonfallFramework, ohneFettung, tonfallFrameworkAnsicht, ziehSpuren, ziehTonfallKarte, type CaptionRegeln, type TonfallFramework } from "./tonfall-framework.ts";
+import { CAPTION_REPARATUR_SCHEMA, GEGENPRUEFUNG_SCHEMA, gegenpruefungSchwer, LINKEDIN_REGELN_LIMIT, PRUEF_MODELL, PRUEF_MODELL_NAME, SCHREIB_MODELL_NAME, buildCaptionReparaturPrompt, buildGegenpruefungPrompt, captionFingerabdruck, captionRegelnSatz, captionSlopBefunde, gegenpruefungBefunde, karteKlartext, normalizeCaptionRegeln, normalizeTonfallFramework, ohneFettung, tonfallFrameworkAnsicht, ziehSpuren, ziehTonfallKarte, type CaptionRegeln, type TonfallFramework } from "./tonfall-framework.ts";
 import { KI_CAPTION_MAX, KI_CHAT_MODELLE, KI_CHAT_SCHEMA, KI_NACHRICHT_MAX, KI_VERDICHTEN_SCHEMA, KI_SCHRANKEN_ANZEIGE, kiSchrankeAnzeige, kiChatErgebnis, kiChatModell, kiChatPrompt, kiKontextFenster, kiVerdichtenPrompt, kiVerlauf, type KiZiel } from "./ki-editor.ts";
 import {
   BILDSTIL_BRIEF_MODELL, BILDSTIL_BRIEF_SCHEMA, MARKEN_CHECK_MODELL, MARKEN_CHECK_SCHEMA, markenCheckPrompt, privatBildAuftragAusBrief, privatBildBriefPrompt, BRIEF_MODI, BRIEF_STANDARD, type BriefModus,
@@ -8213,7 +8213,7 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
         // Eine Reparatur darf keine neue unbelegte Zahl einschleppen.
         return neu && !captionUnbelegt(neu, assetContext.articleText).length ? neu : "";
       };
-      const gptPruefung = async (art: string): Promise<{ ok: boolean; befunde: string[]; fehler?: string }> => {
+      const gptPruefung = async (art: string): Promise<{ ok: boolean; befunde: string[]; schwer?: string[]; fehler?: string }> => {
         const schluessel = await modelApiKey(PRUEF_MODELL);
         const antwort = await callJsonModel({
           model: PRUEF_MODELL, apiKey: schluessel,
@@ -8233,7 +8233,7 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
         await recordStandaloneAiUsage(art, PRUEF_MODELL, antwort.ok ? "success" : "error", { ...antwort.usage, assetId });
         const roh = antwort.ok ? parse(antwort.text) : null;
         if (!roh) return { ok: false, befunde: [], fehler: antwort.ok ? "Antwort nicht lesbar" : antwort.error.slice(0, 160) };
-        return { ok: true, befunde: gegenpruefungBefunde(roh) };
+        return { ok: true, befunde: gegenpruefungBefunde(roh), schwer: gegenpruefungSchwer(roh) };
       };
 
       // 1. Opus schreibt die Caption.
@@ -8315,7 +8315,7 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
           try {
             await beginne(pName, PRUEF_MODELL);
             const r = await gptPruefung("asset_caption_gegenpruefung");
-            loggen(pName, r.ok ? { n: r.befunde.length, befunde: r.befunde } : { fehler: r.fehler });
+            loggen(pName, r.ok ? { n: r.befunde.length, befunde: r.befunde, schwer: r.schwer || [] } : { fehler: r.fehler });
           } catch (fehler) {
             loggen(pName, { fehler: String(fehler).slice(0, 160) });
           }
@@ -8346,7 +8346,12 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
 
       // Ergebnis fuer die Pill. Rot nur, wenn das letzte Urteil ueber die
       // aktuelle Caption deutliche Abweichungen zeigt. Ohne Urteil bleibt sie gruen.
-      const rest = urteilAktuell && letzte && Array.isArray(letzte.befunde) ? letzte.befunde as string[] : [];
+      // Rot nur fuer schwere Befunde (Regelverstoss, unbelegte Aussage), die nach
+      // den Reparaturen bleiben. Mittlere sind Geschmack und erscheinen als Hinweis
+      // (Pano, Jysk: dritte Runde fand einen neuen "Schluss nicht deutlich genug").
+      const alle = urteilAktuell && letzte && Array.isArray(letzte.befunde) ? letzte.befunde as string[] : [];
+      const rest = urteilAktuell && letzte && Array.isArray(letzte.schwer) ? letzte.schwer as string[] : [];
+      const hinweise = alle.filter((b) => !rest.includes(b));
       const geprueft = urteilAktuell;
       (payload as Record<string, unknown>).caption_pruefung = {
         status: rest.length ? "auffaellig" : "ok",
@@ -8354,6 +8359,7 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
         schreibmodell: SCHREIB_MODELL_NAME,
         pruefmodell: PRUEF_MODELL_NAME,
         befunde: rest,
+        hinweise,
         repariert: reparaturGeaendert || erledigt("tonfall_repariert"),
         fingerabdruck: captionFingerabdruck(caption()),
       };
