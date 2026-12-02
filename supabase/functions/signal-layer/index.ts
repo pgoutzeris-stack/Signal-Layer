@@ -8,7 +8,7 @@ import { KI_CAPTION_MAX, KI_CHAT_MODELLE, KI_CHAT_SCHEMA, KI_NACHRICHT_MAX, KI_V
 import {
   BILDSTIL_BRIEF_MODELL, BILDSTIL_BRIEF_SCHEMA, MARKEN_CHECK_MODELL, MARKEN_CHECK_SCHEMA, markenCheckPrompt, privatBildAuftragAusBrief, privatBildBriefPrompt, BRIEF_MODI, BRIEF_STANDARD, type BriefModus,
   BILDSTIL_CI_PRUEFUNG, BILDSTIL_CI_SCHEMA, BILDSTIL_MODELL, BILDSTIL_PRUEF_MODELL, BILDSTIL_STANDARD, BILDTOOL_BASIS,
-  type BildStil, bildstilSystemInstruction, bildVorschauUrls, istPrivatBild, linkedinBildStile, parseMasterLogo,
+  type BildStil, bildStilBrauchtCi, bildstilSystemInstruction, bildVorschauUrls, istPrivatBild, linkedinBildStile, parseMasterLogo,
   parseMasterStile, privatBildAuftrag, privatBildLayout, serienRefPfad, waehleBildStil,
 } from "./privat-bild.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.110.8";
@@ -9795,7 +9795,9 @@ Deno.serve(async (req: Request) => {
             else pbFehlerText = "Antwort ohne Bild";
           }
           if (!roh) break;
-          if (!stil.ciCheck) { pbBild = roh; break; }
+          // Die CI-Pruefung sucht falsche ROOTS-Zeichen. Sinn hat sie nur bei
+          // ROOTS-Stilen; private Posts zeigen kein ROOTS-Logo.
+          if (!bildStilBrauchtCi(stil)) { pbBild = roh; break; }
           const [, mime, daten] = roh.match(/^data:([^;]+);base64,(.+)$/) || [];
           if (isScheduled && body.speichern === true) await setzePrivatBildStand(pbAssetId, { status: "laeuft", schritt: "pruefung" });
           // CI-Pruefung: Gemini, dann GPT-5.4 und Claude Sonnet ueber Perplexity (beide sehen Bilder).
@@ -9840,9 +9842,10 @@ Deno.serve(async (req: Request) => {
                 0, antwort?.ok ? undefined : `http_${antwort?.status || 0}`, gelesen.costUsd > 0 ? { usd: gelesen.costUsd, toolUsd: 0 } : undefined);
             }
           }
-          if (!urteil) {
-            return errorResponse(origin, "Die CI-Prüfung des Visuals war mit keinem Modell möglich (Gemini, GPT-5.4, Claude). Bitte später erneut versuchen.", 503);
-          }
+          // Pruefung nicht erreichbar: Bild trotzdem nehmen, als ungeprueft
+          // markiert. Ein fertiges Bild an einer Pruefung scheitern zu lassen,
+          // die niemand erreicht, hilft niemandem.
+          if (!urteil) { ci = { checked: false, ok: false, reason: "CI-Prüfung nicht erreichbar" }; pbBild = roh; break; }
           ci = { checked: true, ok: urteil.roots_mark === false, reason: String(urteil.reason || "") };
           if (urteil.roots_mark === false || bildVersuch === 2 || Date.now() - start > 55_000) pbBild = roh;
         }

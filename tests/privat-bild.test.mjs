@@ -101,3 +101,9 @@ test("Privatstil heisst im Bildtool jetzt Visual in der Gruppe LinkedIn (Privat)
   assert.equal(stile[1].name, "LinkedIn (Privat) · Visual");
   assert.equal(stile[0].name, "LinkedIn Visual · ROOTS");
 });
+
+test("CI-Prüfung nur bei ROOTS-Stilen", () => {
+  assert.equal(pb.bildStilBrauchtCi({ ciCheck: true, rootsLogo: false, group: "LinkedIn (Privat)", name: "LinkedIn (Privat) · Visual" }), false);
+  assert.equal(pb.bildStilBrauchtCi({ ciCheck: true, rootsLogo: true, group: "ROOTS", name: "LinkedIn Visual · ROOTS" }), true);
+  assert.equal(pb.bildStilBrauchtCi({ ciCheck: false, rootsLogo: true, group: "ROOTS", name: "x" }), false);
+});

@@ -71,6 +71,11 @@ export function linkedinBildStile(stile: BildStil[]): BildStil[] {
     .map((s) => ({ ...s, name: bildStilAnzeigeName(s) }));
 }
 
+/** CI-Pruefung (falsche ROOTS-Zeichen) nur fuer ROOTS-Stile. */
+export function bildStilBrauchtCi(s: Pick<BildStil, "ciCheck" | "rootsLogo" | "group" | "name">): boolean {
+  return s.ciCheck && (s.rootsLogo || /roots/i.test(s.group || "") || /roots/i.test(s.name || ""));
+}
+
 /** Eindeutiger Name fuer Auswahl und Bild-Info: Gruppe gehoert dazu. */
 export function bildStilAnzeigeName(s: Pick<BildStil, "name" | "group">): string {
   const name = String(s.name || "").trim();
