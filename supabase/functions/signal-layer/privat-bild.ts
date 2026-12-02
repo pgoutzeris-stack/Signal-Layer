@@ -21,6 +21,8 @@ export interface BildStil {
   ciCheck: boolean;
   rootsLogo: boolean;
   needsPortraitInput: boolean;
+  /** Gruppe im Bildtool, z. B. "ROOTS" oder "LinkedIn (Privat)". */
+  group: string;
 }
 
 /** Liest window.ROOTS_MASTER_STYLES aus der Datei des Bildtools. */
@@ -45,6 +47,7 @@ export function parseMasterStile(quelltext: string): BildStil[] {
         ciCheck: r.ciCheck === true,
         rootsLogo: r.rootsLogo === true,
         needsPortraitInput: r.needsPortraitInput === true,
+        group: String(r.group || ""),
       };
     });
 }
@@ -55,9 +58,25 @@ export function parseMasterLogo(quelltext: string): string {
   return treffer ? treffer[1] : "";
 }
 
-/** Fuer LinkedIn-Posts taugen nur die LinkedIn-Stile ohne Porträt-Eingabe. */
+/**
+ * Fuer LinkedIn-Posts taugen nur die LinkedIn-Stile ohne Porträt-Eingabe.
+ * "LinkedIn" kann im Namen oder in der Gruppe stehen: das Bildtool hat den
+ * Privatstil am 02.12.2026 in "Visual" (Gruppe "LinkedIn (Privat)") umbenannt.
+ * Der reine Namensfilter liess ihn fallen, alle Privatbilder liefen danach
+ * still im ROOTS-Stil "LinkedIn Visual".
+ */
 export function linkedinBildStile(stile: BildStil[]): BildStil[] {
-  return stile.filter((s) => /linkedin/i.test(s.name) && !s.needsPortraitInput);
+  return stile
+    .filter((s) => (/linkedin/i.test(s.name) || /linkedin/i.test(s.group)) && !s.needsPortraitInput)
+    .map((s) => ({ ...s, name: bildStilAnzeigeName(s) }));
+}
+
+/** Eindeutiger Name fuer Auswahl und Bild-Info: Gruppe gehoert dazu. */
+export function bildStilAnzeigeName(s: Pick<BildStil, "name" | "group">): string {
+  const name = String(s.name || "").trim();
+  const gruppe = String(s.group || "").trim();
+  if (!gruppe || name.toLowerCase().includes(gruppe.toLowerCase())) return name;
+  return /linkedin/i.test(name) ? `${name} · ${gruppe}` : `${gruppe} · ${name}`;
 }
 
 export function waehleBildStil(stile: BildStil[], gewuenscht: string): BildStil | null {

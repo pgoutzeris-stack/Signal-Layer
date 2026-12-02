@@ -86,3 +86,18 @@ test("Bildauftrag: Markenname darf aufs Produkt", async () => {
   const ohne = pb.privatBildAuftragAusBrief({ thema: "T", motiv: "M", markennamen: "" });
   assert.match(ohne, /erlaubte Wörter im Bild: keine$/);
 });
+
+test("Privatstil heisst im Bildtool jetzt Visual in der Gruppe LinkedIn (Privat)", () => {
+  const neu = `window.ROOTS_MASTER_STYLES = [
+ { "id": "master-li-roots", "name": "LinkedIn Visual", "group": "ROOTS", "prompt": "R", "rootsLogo": true },
+ { "id": "master-li-privat", "name": "Visual", "group": "LinkedIn (Privat)", "prompt": "P" },
+ { "id": "master-bdf", "name": "Asset", "group": "Beiersdorf", "prompt": "B" }
+];
+`;
+  const stile = pb.linkedinBildStile(pb.parseMasterStile(neu));
+  assert.deepEqual(stile.map((s) => s.id), ["master-li-roots", "master-li-privat"]);
+  assert.equal(pb.waehleBildStil(stile, "master-li-privat").id, "master-li-privat");
+  assert.equal(pb.waehleBildStil(stile, "").id, "master-li-privat");
+  assert.equal(stile[1].name, "LinkedIn (Privat) · Visual");
+  assert.equal(stile[0].name, "LinkedIn Visual · ROOTS");
+});
