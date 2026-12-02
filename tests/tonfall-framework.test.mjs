@@ -152,3 +152,33 @@ test("Zahlen im Zusammenhang: Zahl aus dem Artikel in neuem Sinn", async () => {
   assert.deepEqual(zahlenZusammenhangBefunde("Sieben Wochen später.", artikel), []);
   assert.match(captionSlopBefunde(schlecht, {}, artikel).join("\n"), /anderem Zusammenhang/);
 });
+
+test("Gegenprüfung: Prompt, nur hoch und mittel zählen, Fingerabdruck stabil", async () => {
+  const fw = await import("../supabase/functions/signal-layer/tonfall-framework.ts");
+  assert.equal(fw.PRUEF_MODELL, "openai/gpt-5.4");
+  const p = fw.buildGegenpruefungPrompt({ caption: "Hallo", tonfall: "Lead with the point.", linkedinRegeln: "No hashtags.", captionRegeln: "1300 bis 1900 Zeichen.", karte: "", artikel: "Artikeltext" });
+  assert.match(p, /Lead with the point\./);
+  assert.match(p, /No hashtags\./);
+  assert.match(p, /<caption zeichen="5">/);
+  const b = fw.gegenpruefungBefunde({ abweichungen: [
+    { schwere: "hoch", regel: "Verbotenes Wort", stelle: "game-changer", korrektur: "Streichen." },
+    { schwere: "gering", regel: "Geschmack", stelle: "x", korrektur: "y" },
+    { schwere: "mittel", regel: "Aufbau", stelle: "Schluss", korrektur: "Schlichtes Fazit." },
+  ] });
+  assert.equal(b.length, 2);
+  assert.match(b[0], /Verbotenes Wort: „game-changer“\. Streichen\./);
+  assert.deepEqual(fw.gegenpruefungBefunde(null), []);
+  assert.equal(fw.captionFingerabdruck("𝗛allo"), fw.captionFingerabdruck("𝗛allo"));
+  assert.notEqual(fw.captionFingerabdruck("a"), fw.captionFingerabdruck("b"));
+  assert.match(fw.buildCaptionReparaturPrompt("x", ["y"], "t", "1300 bis 1900 Zeichen."), /<form>/);
+});
+
+test("Entwurf: Pill und Fingerabdruck im Browser wie im Server", async () => {
+  const { readFileSync } = await import("node:fs");
+  const studio = readFileSync(new URL("../asset-studio.js", import.meta.url), "utf8");
+  assert.match(studio, /function tonPillHtml\(\)/);
+  assert.match(studio, /\$\{tonPillHtml\(\)\}/);
+  const fw = await import("../supabase/functions/signal-layer/tonfall-framework.ts");
+  const browserFn = new Function(`${/function captionFingerabdruck\(text\) \{[\s\S]*?\n  \}/.exec(studio)[0]}; return captionFingerabdruck;`)();
+  for (const t of ["", "Hallo Welt", "𝗗𝗮𝘀 • Ü", "Satz.\n\nNoch einer."]) assert.equal(browserFn(t), fw.captionFingerabdruck(t));
+});

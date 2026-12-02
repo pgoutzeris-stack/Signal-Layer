@@ -1969,6 +1969,8 @@
   .tonfall-rahmen dd ul { margin: 0; padding-left: 1.1rem; }
   .tonfall-rahmen dd li + li { margin-top: .25rem; }
   .tonfall-rahmen .anteil { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tonfall-aufbau { margin: 0 0 1.75rem; padding: 0; border-top: 0; }
+  .tonfall-aufbau ol { margin: 0; padding-left: 1.1rem; }
   .tonfall-rahmen-leer { font-size: .85rem; color: var(--muted); margin: 0; }
   .bild-stil { max-width: 720px; margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
   .bild-stil select { margin-bottom: .75rem; }
@@ -2594,6 +2596,10 @@
         <div class="settings-panel pipeline-panel" id="settings-panel-tone">
           <div class="pipeline-scroll">
             <div class="pipeline-section-head"><span>Nur für Ihr Konto</span><h3>Tone of Voice</h3><p>Gilt für den Begleittext eines LinkedIn-Assets, wenn im Fragebogen „KI + Tone of Voice“ gewählt ist. Die Slides bleiben davon unberührt.</p></div>
+            <section class="tonfall-rahmen tonfall-aufbau" aria-labelledby="tonfall-aufbau-titel">
+              <div class="referenz-posts-kopf"><h4 id="tonfall-aufbau-titel">Aufbau</h4></div>
+              <div id="tonfall-aufbau-inhalt"></div>
+            </section>
             <div class="tone-editor">
               <label class="modern-label" for="tone-of-voice-input">Tonfall</label>
               <textarea class="modern-input" id="tone-of-voice-input" rows="12" maxlength="8000" placeholder="Kurze Sätze. Kein Werbeton. Beispielformulierungen, die typisch für Sie sind."></textarea>
@@ -2729,7 +2735,7 @@ try {
 </script>
 <script type="module">
 import { SB_URL, SB_ANON } from './config.js';
-  import { initApp } from './app.js?v=20261202-1';
+  import { initApp } from './app.js?v=20261202-2';
 
 const { createClient } = window.supabase;
 const signalLayerEmbeddedAuth = window.parent !== window;

@@ -1807,7 +1807,9 @@ body.as-asset-fullscreen .review-track-popover{visibility:hidden!important; poin
 #as-overlay .as-tone-pill{margin-left:auto; align-self:flex-start; display:inline-flex; align-items:center; gap:5px;
   padding:3px 9px; border-radius:999px; font-size:11px; font-weight:700; white-space:nowrap;}
 #as-overlay .as-tone-pill.is-ok{background:#dcfce7; color:#166534;}
-#as-overlay .as-tone-pill.is-off{background:#fee2e2; color:#991b1b;}
+#as-overlay .as-tone-pill.is-off{background:#fee2e2; color:#991b1b; border:0; cursor:pointer; font-family:inherit;}
+#as-overlay .as-tone-pill + .as-knopfgruppe{margin-left:6px;}
+#as-overlay .as-bildinfo-befunde{margin:0; padding-left:1.1rem; font-size:12px; color:#991b1b;}
 @media (max-width:900px){
   #as-overlay .as-linkedin-post{grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto;}
   #as-overlay .as-linkedin-col{border-right:0; border-bottom:1px solid #edf2f7; max-height:55vh;}
@@ -2645,6 +2647,7 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     // Herkunft der Caption fuer die Info-Leiste, Score wird bei Bedarf geholt.
     captionInfo: null,
     toneScore: null,
+    captionPruefung: null,
     ki: null,
     // Ist der hinterlegte Tonfall in die Caption eingeflossen?
     toneGenutzt: null,
@@ -3261,6 +3264,31 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
 
   /** Der Tonfall floss ein, wenn die Caption mit „KI + Tone of Voice“ und einem
    *  hinterlegten Tonfall entstand. Beides friert der Server in answers ein. */
+  /** Gleicher Fingerabdruck wie captionFingerabdruck im Server. */
+  function captionFingerabdruck(text) {
+    let h = 5381;
+    for (const z of String(text || "")) h = ((h * 33) ^ (z.codePointAt(0) || 0)) >>> 0;
+    return h.toString(16);
+  }
+
+  /** Befunde der Gegenpruefung, solange die Caption noch die gepruefte ist. */
+  function offeneCaptionBefunde() {
+    const p = state.captionPruefung;
+    if (!p || p.status !== "auffaellig" || !Array.isArray(p.befunde)) return [];
+    return p.fingerabdruck === captionFingerabdruck(state.postText || "") ? p.befunde : [];
+  }
+
+  /** Gruen: im eigenen Tone of Voice und geprueft. Rot: nach der Reparatur
+   *  bleiben deutliche Abweichungen. Ohne Tone of Voice keine Pill. */
+  function tonPillHtml() {
+    if (!state.toneGenutzt) return "";
+    const befunde = offeneCaptionBefunde();
+    if (befunde.length) {
+      return `<button type="button" class="as-tone-pill is-off" data-act="caption-info" title="${attr(befunde.join("\n"))}"><i class="fa-solid fa-triangle-exclamation"></i> Tone of Voice</button>`;
+    }
+    return '<span class="as-tone-pill is-ok"><i class="fa-solid fa-check"></i> Tone of Voice</span>';
+  }
+
   function toneGenutzt(answers) {
     if (!answers || typeof answers !== "object") return null;
     return answers.caption_mode === "ai_tone" && Boolean(String(answers.tone_of_voice || "").trim());
@@ -3294,7 +3322,7 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
           <header class="as-linkedin-head">
             ${avatarHtml}
             <span class="as-linkedin-byline"><strong>${esc(name)}</strong>${rolle ? `<span>${esc(rolle)}</span>` : ""}<small>Gerade eben · <i class="fa-solid fa-earth-europe"></i></small></span>
-            ${tonPill}
+            ${tonPillHtml()}${tonPill}
           </header>
           <div class="as-linkedin-caption" data-captionhost="feed">${captionPreviewHtml(true)}</div>
           <footer class="as-linkedin-actions" aria-hidden="true">
@@ -5378,6 +5406,7 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
   function adoptPayload(raw) {
     const data = raw && typeof raw === "object" ? raw : {};
     state.payload = data;
+    state.captionPruefung = data.caption_pruefung && typeof data.caption_pruefung === "object" ? data.caption_pruefung : null;
     // Ein neuer Stand beginnt CI-konform; ein gespeicherter bringt seine
     // Freigabe selbst mit (restoreMemoEdits).
     state.ciFrei = false;
@@ -6405,13 +6434,22 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
       if (t.score === null || t.score === undefined) return `<p>${esc(t.grund || "Bewertung nicht verfügbar.")}</p>`;
       return `<div class="as-bildinfo-score"><b>${esc(t.score)}</b><span>von 100</span></div><p>${esc(t.grund || "")}</p>`;
     };
+    const p = state.captionPruefung;
+    const pruefHtml = () => {
+      if (!state.toneGenutzt || !p) return "";
+      const offen = offeneCaptionBefunde();
+      const geaendert = p.fingerabdruck !== captionFingerabdruck(state.postText || "");
+      const urteil = geaendert ? "Caption seit der Prüfung geändert" : offen.length ? "Abweichungen" : p.geprueft === false ? "Nicht geprüft" : "Bestanden";
+      return `<div class="as-bildinfo-text"><span>Gegenprüfung ${esc(p.pruefmodell || "")}</span><p><b>${esc(urteil)}</b>${p.repariert ? " · vor der Ausgabe korrigiert" : ""}</p>${offen.length ? `<ul class="as-bildinfo-befunde">${offen.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>` : ""}</div>`;
+    };
     const zeichne = () => {
       bildInfo.innerHTML = `
       <header class="as-bildinfo-kopf"><h3>Caption</h3>
         <button type="button" class="as-bildinfo-zu" data-act="bild-info-zu" aria-label="Schließen"><i class="fa-solid fa-xmark"></i></button></header>
       <div class="as-bildinfo-text"><span>Tone-of-Voice-Score</span>${scoreHtml()}</div>
+      ${pruefHtml()}
       <div class="as-bildinfo-raster">
-        ${zeile("Tone of Voice genutzt", tonGenutzt)}${zeile("Modell", String(c.model || "").replace(/^[a-z]+\//, ""))}
+        ${zeile("Tone of Voice genutzt", tonGenutzt)}${zeile("Modell", state.toneGenutzt && p?.schreibmodell ? p.schreibmodell : String(c.model || "").replace(/^[a-z]+\//, ""))}
         ${zeile("Kosten Caption", euro(c.cost_eur))}${zeile("Zeichen", String((state.postText || "").length.toLocaleString("de-DE")))}
         ${zeile("Erstellt", datumZeit(c.created_at))}
       </div>`;

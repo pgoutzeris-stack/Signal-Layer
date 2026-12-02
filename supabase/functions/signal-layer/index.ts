@@ -3,7 +3,7 @@ import { baueDebugMail, baueDigest, type DigestSignal } from "./digest.ts";
 import { PERSON_RESEARCH_VERSION, PERSON_UNCERTAIN, PERSON_VERIFY_MODEL, PERSON_GOOGLE_MODEL, PersonUncertain, resolvePersonTarget, visiblePersonResearch, researchPerson, sourceUrl } from "./person-research.ts";
 import { assetUsageSummary } from "./asset-usage.ts";
 import { OPENAI_BILD_STANDARD, openaiBild, openaiBildKostenUsd } from "./openai-bild.ts";
-import { CAPTION_REPARATUR_SCHEMA, LINKEDIN_REGELN_LIMIT, buildCaptionReparaturPrompt, captionRegelnSatz, captionSlopBefunde, normalizeCaptionRegeln, normalizeTonfallFramework, ohneFettung, tonfallFrameworkAnsicht, ziehSpuren, ziehTonfallKarte, type CaptionRegeln, type TonfallFramework } from "./tonfall-framework.ts";
+import { CAPTION_REPARATUR_SCHEMA, GEGENPRUEFUNG_SCHEMA, LINKEDIN_REGELN_LIMIT, PRUEF_MODELL, PRUEF_MODELL_NAME, SCHREIB_MODELL_NAME, buildCaptionReparaturPrompt, buildGegenpruefungPrompt, captionFingerabdruck, captionRegelnSatz, captionSlopBefunde, gegenpruefungBefunde, karteKlartext, normalizeCaptionRegeln, normalizeTonfallFramework, ohneFettung, tonfallFrameworkAnsicht, ziehSpuren, ziehTonfallKarte, type CaptionRegeln, type TonfallFramework } from "./tonfall-framework.ts";
 import { KI_CAPTION_MAX, KI_CHAT_MODELLE, KI_CHAT_SCHEMA, KI_NACHRICHT_MAX, KI_VERDICHTEN_SCHEMA, KI_SCHRANKEN_ANZEIGE, kiSchrankeAnzeige, kiChatErgebnis, kiChatModell, kiChatPrompt, kiKontextFenster, kiVerdichtenPrompt, kiVerlauf, type KiZiel } from "./ki-editor.ts";
 import {
   BILDSTIL_BRIEF_MODELL, BILDSTIL_BRIEF_SCHEMA, MARKEN_CHECK_MODELL, MARKEN_CHECK_SCHEMA, markenCheckPrompt, privatBildAuftragAusBrief, privatBildBriefPrompt, BRIEF_MODI, BRIEF_STANDARD, type BriefModus,
@@ -555,6 +555,18 @@ async function notifySignalLayerSettingsChanged(userId: string, change: string):
   }));
   const { error: notificationError } = await admin.schema("recruiting").from("notifications").insert(notifications);
   if (notificationError) console.error("Could not create Signal Layer notifications:", notificationError.message);
+}
+
+/** Antwort fuer die Einstellungen: Inhalte plus Aufbau (Modelle, Vorbilder). */
+async function tonEinstellungenAntwort(userId: string, ton: Awaited<ReturnType<typeof assetTonEinstellungen>>) {
+  const vorbilder = (await referenzVorbilder(userId).catch(() => [] as string[])).length;
+  return {
+    tone_of_voice: ton.tone_of_voice,
+    linkedin_regeln: ton.linkedin_regeln,
+    caption_regeln: ton.caption_regeln,
+    tonfall_framework: tonfallFrameworkAnsicht(ton.tonfall_framework),
+    aufbau: { schreibmodell: SCHREIB_MODELL_NAME, pruefmodell: PRUEF_MODELL_NAME, vorbilder },
+  };
 }
 
 /** Alles, was die Person zu ihrem Tonfall hinterlegt hat. */
@@ -8154,75 +8166,176 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
 
     const tonAntworten = assetKind === "linkedin" ? assetAnswers as LinkedinAnswers : null;
 
-    // Caption im eigenen Tonfall: eigener Aufruf mit Claude Opus 5.5, ohne die
-    // Slide-Regeln. Die Caption aus dem Entwurf bleibt der Rueckfall.
-    if (
-      tonAntworten && captionEigenerSchritt(tonAntworten) && payload
-      && !runLog.some((e) => String(e.event || "") === "caption_schritt")
-      && assetPhaseRemainingMs(isolateStartedAt) > 75_000
-    ) {
-      try {
+    // Caption im eigenen Tonfall, in Schritten, die je ein Isolat brauchen:
+    // Opus schreibt, die Musterpruefung repariert, GPT-5.4 prueft gegen die
+    // Einstellungen der Person und Opus behebt, was GPT findet. Reicht die Zeit
+    // nicht, geht der Stand gespeichert an ein frisches Isolat.
+    if (tonAntworten && captionEigenerSchritt(tonAntworten) && payload) {
+      const ereignis = (name: string) => runLog.filter((e) => String(e.event || "") === name);
+      const erledigt = (name: string) => ereignis(name).length > 0;
+      const caption = () => String((payload as Record<string, unknown>).post_text || "");
+      const setzeCaption = (text: string) => { (payload as Record<string, unknown>).post_text = text; };
+      const parse = (text: string): Record<string, unknown> | null => {
+        try { return JSON.parse(String(text || "").replace(/^```(?:json)?\s*|\s*```$/g, "")) as Record<string, unknown>; } catch { return null; }
+      };
+      const formSatz = tonAntworten.caption_regeln ? captionRegelnSatz(tonAntworten.caption_regeln) : "";
+      /** true: Zeit reicht. false: an neues Isolat uebergeben (oder nach 4 Uebergaben ueberspringen). */
+      const zeitFuer = async (ms: number, schritt: string): Promise<"ja" | "uebergeben" | "auslassen"> => {
+        if (assetPhaseRemainingMs(isolateStartedAt) > ms) return "ja";
+        if (runLog.filter((e) => e.event === "handoff" && e.phase === "caption").length >= 4) return "auslassen";
+        loggen("handoff", { to: "finish_asset", phase: "caption", vor: schritt });
+        await persistMitWiederholung({ payload });
+        triggerSelf({ action: "finish_asset", asset_id: assetId }, 15_000);
+        return "uebergeben";
+      };
+      const opusReparatur = async (befunde: string[], art: string): Promise<string> => {
         const schluessel = await modelApiKey(CAPTION_MODELL);
         const antwort = await callJsonModel({
           model: CAPTION_MODELL, apiKey: schluessel,
-          prompt: buildCaptionPrompt(tonAntworten, signalForAsset as AssetSignalInput, assetArticle as AssetArticleInput),
-          schema: CAPTION_REPARATUR_SCHEMA, maxOutputTokens: 4_000, temperature: 0.6,
+          prompt: buildCaptionReparaturPrompt(caption(), befunde, tonAntworten.tone_of_voice, formSatz),
+          schema: CAPTION_REPARATUR_SCHEMA, maxOutputTokens: 3_000, temperature: 0.5,
           thinkingLevel: "low", reasoningEffort: "low", attempts: 1,
-          timeoutMs: Math.min(120_000, assetPhaseRemainingMs(isolateStartedAt) - 40_000),
+          timeoutMs: Math.min(90_000, assetPhaseRemainingMs(isolateStartedAt) - 15_000),
         });
-        const kosten = await recordStandaloneAiUsage("asset_caption", CAPTION_MODELL, antwort.ok ? "success" : "error", { ...antwort.usage, assetId });
-        let roh = "";
-        try { roh = String((JSON.parse(antwort.text.replace(/^```(?:json)?\s*|\s*```$/g, "")) as Record<string, unknown>).post_text || ""); } catch { roh = ""; }
+        await recordStandaloneAiUsage(art, CAPTION_MODELL, antwort.ok ? "success" : "error", { ...antwort.usage, assetId });
+        const roh = String(parse(antwort.text)?.post_text || "").trim();
         const neu = roh ? captionAusSchritt(roh, tonAntworten) : "";
-        const unbelegt = neu ? captionUnbelegt(neu, assetContext.articleText) : [];
-        if (neu && !unbelegt.length) {
-          (payload as Record<string, unknown>).post_text = neu;
-          loggen("caption_schritt", { modell: CAPTION_MODELL, zeichen: neu.length, kosten_eur: kosten });
-        } else {
-          loggen("caption_schritt", {
-            modell: CAPTION_MODELL, behalten: true,
-            grund: !antwort.ok ? antwort.error.slice(0, 160) : unbelegt.length ? `unbelegt: ${unbelegt.slice(0, 5).join(", ")}` : "leer",
-          });
-        }
-      } catch (fehler) {
-        loggen("caption_schritt", { modell: CAPTION_MODELL, behalten: true, grund: String(fehler).slice(0, 160) });
-      }
-    }
+        // Eine Reparatur darf keine neue unbelegte Zahl einschleppen.
+        return neu && !captionUnbelegt(neu, assetContext.articleText).length ? neu : "";
+      };
+      const gptPruefung = async (art: string): Promise<{ ok: boolean; befunde: string[]; fehler?: string }> => {
+        const schluessel = await modelApiKey(PRUEF_MODELL);
+        const antwort = await callJsonModel({
+          model: PRUEF_MODELL, apiKey: schluessel,
+          prompt: buildGegenpruefungPrompt({
+            caption: caption(), tonfall: tonAntworten.tone_of_voice, linkedinRegeln: tonAntworten.linkedin_regeln,
+            captionRegeln: formSatz, karte: karteKlartext(tonAntworten.tonfall_karte), artikel: assetContext.articleText,
+          }),
+          schema: GEGENPRUEFUNG_SCHEMA, maxOutputTokens: 3_000, temperature: 0,
+          thinkingLevel: "low", reasoningEffort: "low", attempts: 1,
+          timeoutMs: Math.min(75_000, assetPhaseRemainingMs(isolateStartedAt) - 10_000),
+        });
+        await recordStandaloneAiUsage(art, PRUEF_MODELL, antwort.ok ? "success" : "error", { ...antwort.usage, assetId });
+        const roh = antwort.ok ? parse(antwort.text) : null;
+        if (!roh) return { ok: false, befunde: [], fehler: antwort.ok ? "Antwort nicht lesbar" : antwort.error.slice(0, 160) };
+        return { ok: true, befunde: gegenpruefungBefunde(roh) };
+      };
 
-    // Caption auf KI-Bauarten pruefen und nur die betroffenen Stellen neu
-    // schreiben, fuer alle mit eigenem Tonfall. Ein Fehlschlag laesst den Entwurf stehen.
-    if (
-      tonAntworten && tonAntworten.tonfall_pruefung !== false && captionEigenerSchritt(tonAntworten) && payload
-      && !runLog.some((e) => String(e.event || "") === "tonfall_pruefung")
-      && assetPhaseRemainingMs(isolateStartedAt) > 45_000
-    ) {
-      const caption = String((payload as Record<string, unknown>).post_text || "");
-      const befunde = captionSlopBefunde(caption, tonAntworten.tonfall_karte || {}, assetContext.articleText);
-      loggen("tonfall_pruefung", { n: befunde.length, befunde: befunde.slice(0, 8) });
-      if (befunde.length) {
-        try {
-          const schluessel = await modelApiKey(CAPTION_MODELL);
-          const antwort = await callJsonModel({
-            model: CAPTION_MODELL, apiKey: schluessel, prompt: buildCaptionReparaturPrompt(caption, befunde, tonAntworten.tone_of_voice),
-            schema: CAPTION_REPARATUR_SCHEMA, maxOutputTokens: 3_000, temperature: 0.5,
-            thinkingLevel: "low", reasoningEffort: "low", attempts: 1,
-            timeoutMs: Math.min(90_000, assetPhaseRemainingMs(isolateStartedAt) - 20_000),
-          });
-          const repKosten = await recordStandaloneAiUsage("asset_tonfall_reparatur", CAPTION_MODELL, antwort.ok ? "success" : "error", { ...antwort.usage, assetId });
-          let neu = "";
-          try { neu = String((JSON.parse(antwort.text.replace(/^```(?:json)?\s*|\s*```$/g, "")) as Record<string, unknown>).post_text || ""); } catch { neu = ""; }
-          neu = neu.trim() ? captionAusSchritt(neu, tonAntworten) : "";
-          const rest = neu ? captionSlopBefunde(neu, tonAntworten.tonfall_karte || {}, assetContext.articleText) : befunde;
-          if (neu && rest.length < befunde.length) {
-            (payload as Record<string, unknown>).post_text = neu;
-            loggen("tonfall_repariert", { vorher: befunde.length, nachher: rest.length, kosten_eur: repKosten });
-          } else {
-            loggen("tonfall_unveraendert", { grund: antwort.ok ? "nicht besser" : antwort.error.slice(0, 160) });
+      // 1. Opus schreibt die Caption.
+      if (!erledigt("caption_schritt")) {
+        const zeit = await zeitFuer(85_000, "caption_schritt");
+        if (zeit === "uebergeben") return;
+        if (zeit === "ja") {
+          try {
+            const schluessel = await modelApiKey(CAPTION_MODELL);
+            const antwort = await callJsonModel({
+              model: CAPTION_MODELL, apiKey: schluessel,
+              prompt: buildCaptionPrompt(tonAntworten, signalForAsset as AssetSignalInput, assetArticle as AssetArticleInput),
+              schema: CAPTION_REPARATUR_SCHEMA, maxOutputTokens: 4_000, temperature: 0.6,
+              thinkingLevel: "low", reasoningEffort: "low", attempts: 1,
+              timeoutMs: Math.min(120_000, assetPhaseRemainingMs(isolateStartedAt) - 15_000),
+            });
+            const kosten = await recordStandaloneAiUsage("asset_caption", CAPTION_MODELL, antwort.ok ? "success" : "error", { ...antwort.usage, assetId });
+            const roh = String(parse(antwort.text)?.post_text || "");
+            const neu = roh ? captionAusSchritt(roh, tonAntworten) : "";
+            const unbelegt = neu ? captionUnbelegt(neu, assetContext.articleText) : [];
+            if (neu && !unbelegt.length) {
+              setzeCaption(neu);
+              loggen("caption_schritt", { modell: CAPTION_MODELL, zeichen: neu.length, kosten_eur: kosten });
+            } else {
+              loggen("caption_schritt", {
+                modell: CAPTION_MODELL, behalten: true,
+                grund: !antwort.ok ? antwort.error.slice(0, 160) : unbelegt.length ? `unbelegt: ${unbelegt.slice(0, 5).join(", ")}` : "leer",
+              });
+            }
+          } catch (fehler) {
+            loggen("caption_schritt", { modell: CAPTION_MODELL, behalten: true, grund: String(fehler).slice(0, 160) });
           }
-        } catch (fehler) {
-          loggen("tonfall_unveraendert", { grund: String(fehler).slice(0, 160) });
         }
       }
+
+      // 2. Musterpruefung (KI-Bauarten, Zahlen im Zusammenhang) mit Reparatur.
+      if (tonAntworten.tonfall_pruefung !== false && !erledigt("tonfall_pruefung")) {
+        const zeit = await zeitFuer(50_000, "tonfall_pruefung");
+        if (zeit === "uebergeben") return;
+        if (zeit === "ja") {
+          const befunde = captionSlopBefunde(caption(), tonAntworten.tonfall_karte || {}, assetContext.articleText);
+          loggen("tonfall_pruefung", { n: befunde.length, befunde: befunde.slice(0, 8) });
+          if (befunde.length) {
+            try {
+              const neu = await opusReparatur(befunde, "asset_tonfall_reparatur");
+              const rest = neu ? captionSlopBefunde(neu, tonAntworten.tonfall_karte || {}, assetContext.articleText) : befunde;
+              if (neu && rest.length < befunde.length) {
+                setzeCaption(neu);
+                loggen("tonfall_repariert", { vorher: befunde.length, nachher: rest.length });
+              } else {
+                loggen("tonfall_unveraendert", { grund: neu ? "nicht besser" : "keine brauchbare Antwort" });
+              }
+            } catch (fehler) {
+              loggen("tonfall_unveraendert", { grund: String(fehler).slice(0, 160) });
+            }
+          }
+        }
+      }
+
+      // 3. Gegenpruefung mit GPT-5.4 gegen die Einstellungen der Person.
+      if (!erledigt("gegenpruefung")) {
+        const zeit = await zeitFuer(80_000, "gegenpruefung");
+        if (zeit === "uebergeben") return;
+        if (zeit === "ja") {
+          try {
+            const r = await gptPruefung("asset_caption_gegenpruefung");
+            loggen("gegenpruefung", r.ok ? { n: r.befunde.length, befunde: r.befunde } : { fehler: r.fehler });
+          } catch (fehler) {
+            loggen("gegenpruefung", { fehler: String(fehler).slice(0, 160) });
+          }
+        }
+      }
+      const erste = ereignis("gegenpruefung").pop();
+      const ersteBefunde = erste && Array.isArray(erste.befunde) ? erste.befunde as string[] : [];
+
+      // 4. Deutliche Abweichungen sofort beheben und einmal nachpruefen.
+      if (ersteBefunde.length && !erledigt("gegen_reparatur")) {
+        const zeit = await zeitFuer(60_000, "gegen_reparatur");
+        if (zeit === "uebergeben") return;
+        if (zeit === "ja") {
+          try {
+            const neu = await opusReparatur(ersteBefunde, "asset_caption_gegenreparatur");
+            if (neu) setzeCaption(neu);
+            loggen("gegen_reparatur", { geaendert: Boolean(neu) });
+          } catch (fehler) {
+            loggen("gegen_reparatur", { geaendert: false, grund: String(fehler).slice(0, 160) });
+          }
+        }
+      }
+      const reparatur = ereignis("gegen_reparatur").pop();
+      if (reparatur?.geaendert && !erledigt("gegenpruefung_2")) {
+        const zeit = await zeitFuer(80_000, "gegenpruefung_2");
+        if (zeit === "uebergeben") return;
+        if (zeit === "ja") {
+          try {
+            const r = await gptPruefung("asset_caption_gegenpruefung");
+            loggen("gegenpruefung_2", r.ok ? { n: r.befunde.length, befunde: r.befunde } : { fehler: r.fehler });
+          } catch (fehler) {
+            loggen("gegenpruefung_2", { fehler: String(fehler).slice(0, 160) });
+          }
+        }
+      }
+
+      // Ergebnis fuer die Pill. Rot nur, wenn nach der Reparatur noch deutliche
+      // Abweichungen bleiben. Ohne Gegenpruefung (Ausfall) bleibt sie gruen.
+      const letzte = ereignis("gegenpruefung_2").pop() || (reparatur?.geaendert ? null : erste);
+      const rest = letzte && Array.isArray(letzte.befunde) ? letzte.befunde as string[] : [];
+      const geprueft = Boolean(letzte && !letzte.fehler);
+      (payload as Record<string, unknown>).caption_pruefung = {
+        status: rest.length ? "auffaellig" : "ok",
+        geprueft,
+        schreibmodell: SCHREIB_MODELL_NAME,
+        pruefmodell: PRUEF_MODELL_NAME,
+        befunde: rest,
+        repariert: Boolean(reparatur?.geaendert) || erledigt("tonfall_repariert"),
+        fingerabdruck: captionFingerabdruck(caption()),
+      };
     }
 
     await abschnitt("fuellen");
@@ -9069,12 +9182,7 @@ Deno.serve(async (req: Request) => {
       case "get_asset_tone": {
         if (!auth?.userId) return errorResponse(origin, "Nicht angemeldet", 401);
         const ton = await assetTonEinstellungen(auth.userId);
-        return corsResponse(origin, {
-          tone_of_voice: ton.tone_of_voice,
-          linkedin_regeln: ton.linkedin_regeln,
-          caption_regeln: ton.caption_regeln,
-          tonfall_framework: tonfallFrameworkAnsicht(ton.tonfall_framework),
-        });
+        return corsResponse(origin, await tonEinstellungenAntwort(auth.userId, ton));
       }
 
       case "save_asset_tone": {
@@ -9090,12 +9198,7 @@ Deno.serve(async (req: Request) => {
           .upsert(zeile, { onConflict: "user_id" });
         if (error) return errorResponse(origin, error.message, 500);
         const ton = await assetTonEinstellungen(auth.userId);
-        return corsResponse(origin, {
-          tone_of_voice: ton.tone_of_voice,
-          linkedin_regeln: ton.linkedin_regeln,
-          caption_regeln: ton.caption_regeln,
-          tonfall_framework: tonfallFrameworkAnsicht(ton.tonfall_framework),
-        });
+        return corsResponse(origin, await tonEinstellungenAntwort(auth.userId, ton));
       }
 
       case "get_asset_design_templates": {

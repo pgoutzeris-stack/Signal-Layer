@@ -8,16 +8,16 @@ import { deriveSimpleHeaderState, simpleProgressCounts, simpleRunErrorPresentati
 import { advancedVersionLabel, simpleVersionDateLabel } from "./simple-view-state.mjs?v=20261013-5";
 import { ROOTS_PARENT_ORIGINS, externalUrlFromValue, hasExternalSource, parentOriginCandidates } from "./external-links.mjs?v=20261201-domain";
 import { paywallPillHtml } from "./paywall-pill.mjs?v=20260930-1";
-import { activateSimpleMode, deactivateSimpleMode, initSimpleMode, renderSimpleSettings, showSimpleView } from "./simple-mode.js?v=20261202-1";
+import { activateSimpleMode, deactivateSimpleMode, initSimpleMode, renderSimpleSettings, showSimpleView } from "./simple-mode.js?v=20261202-2";
 import { articleDisplayTitle, articleOriginalTitle } from "./article-title.mjs?v=20260930-1";
 // Das Asset-Studio legt sich als eigenes Overlay über das Artikel-Popup und
 // bekommt alles Nötige übergeben, damit es keine App-Interna anfassen muss.
-import { openAssetStudio, closeAssetStudio, laufendeEntwuerfeWiederherstellen } from "./asset-studio.js?v=20261202-1";
-import { fehlerKlartext } from "./fehler-klartext.mjs?v=20261202-1";
-import { openManualSignal } from "./manual-signal.js?v=20261202-1";
-import { initPerformanceDashboard } from "./dashboard-insights.js?v=20261202-1";
+import { openAssetStudio, closeAssetStudio, laufendeEntwuerfeWiederherstellen } from "./asset-studio.js?v=20261202-2";
+import { fehlerKlartext } from "./fehler-klartext.mjs?v=20261202-2";
+import { openManualSignal } from "./manual-signal.js?v=20261202-2";
+import { initPerformanceDashboard } from "./dashboard-insights.js?v=20261202-2";
 import { paintArticleAuthors, paintAssetAuthors } from "./asset-authors.mjs?v=20260830-1705";
-import { beiSignalFilter, initContentListe, signalPasst, zeigeContent } from "./content-liste.mjs?v=20261202-1";
+import { beiSignalFilter, initContentListe, signalPasst, zeigeContent } from "./content-liste.mjs?v=20261202-2";
 
 let sb = null;
 let sources = [];
@@ -350,6 +350,7 @@ function cacheEls() {
   els.captionFett = document.getElementById("caption-regeln-fett");
   els.tonfallRahmen = document.getElementById("tonfall-rahmen-inhalt");
   els.tonfallRahmenStatus = document.getElementById("tonfall-rahmen-status");
+  els.tonfallAufbau = document.getElementById("tonfall-aufbau-inhalt");
   els.referenzListe = document.getElementById("referenz-posts-liste");
   els.bildStilAuswahl = document.getElementById("bild-stil-auswahl");
   els.bildStilVorschau = document.getElementById("bild-stil-vorschau");
@@ -2221,6 +2222,31 @@ function zeigeTonEinstellungen(res) {
   if (els.captionFett) els.captionFett.value = regeln && regeln.fett === false ? "nein" : "ja";
   if (els.toneStatus) els.toneStatus.textContent = tone.trim() ? "" : "Noch nicht hinterlegt";
   renderTonfallRahmen(res?.tonfall_framework || null);
+  renderTonfallAufbau(res);
+}
+
+const SPRACHE_KURZ = { de: "Deutsch", en: "Englisch", en_dach: "Englisch, Deutsch bei DACH-Themen" };
+
+/** Was in die Caption einfliesst und wer sie schreibt und prueft. */
+function renderTonfallAufbau(res) {
+  if (!els.tonfallAufbau) return;
+  const zahl = (n) => Number(n || 0).toLocaleString("de-DE");
+  const tone = String(res?.tone_of_voice || "");
+  const regeln = String(res?.linkedin_regeln || "");
+  const c = res?.caption_regeln || null;
+  const laenge = c ? (c.zeichen_min ? `${zahl(c.zeichen_min)} bis ${zahl(c.zeichen_max)} Zeichen` : `bis ${zahl(c.zeichen_max)} Zeichen`) : "bis 1.300 Zeichen";
+  const caption = [laenge, SPRACHE_KURZ[c?.sprache || "de"] || "Deutsch", c && c.fett === false ? "reiner Text" : "Fettungen erlaubt"].join(" · ");
+  const fw = res?.tonfall_framework;
+  const a = res?.aufbau || {};
+  const vorbilder = Number(a.vorbilder || 0);
+  els.tonfallAufbau.innerHTML = `<dl>
+    <dt>Tonfall</dt><dd>${tone.trim() ? `${zahl(tone.length)} Zeichen` : "Nicht hinterlegt"}</dd>
+    <dt>LinkedIn-Regeln</dt><dd>${regeln.trim() ? `${zahl(regeln.length)} Zeichen` : "Keine"}</dd>
+    <dt>Caption</dt><dd>${escapeHtml(caption)}</dd>
+    <dt>Variation</dt><dd>${fw ? "Tonfall-Framework aktiv" : "Kein Tonfall-Framework"}</dd>
+    <dt>Vorbilder</dt><dd>${vorbilder ? `${vorbilder} eigene Posts` : "Keine eigenen Posts"}</dd>
+    <dt>Ablauf</dt><dd><ol><li>${escapeHtml(a.schreibmodell || "Claude Opus 5.5")} schreibt die Caption</li><li>Musterprüfung auf KI-Bauarten und Zahlen</li><li>${escapeHtml(a.pruefmodell || "GPT-5.4")} prüft gegen diese Einstellungen</li><li>Deutliche Abweichungen werden vor der Ausgabe behoben</li></ol></dd>
+  </dl>`;
 }
 
 function renderTonfallRahmen(fw) {

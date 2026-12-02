@@ -201,7 +201,7 @@ export const CAPTION_REPARATUR_SCHEMA = {
   properties: { post_text: { type: "STRING", description: "Die vollständige überarbeitete Caption." } },
 };
 
-export function buildCaptionReparaturPrompt(caption: string, befunde: string[], tonfall: string): string {
+export function buildCaptionReparaturPrompt(caption: string, befunde: string[], tonfall: string, form = ""): string {
   return `Überarbeite diese LinkedIn-Caption. Ändere nur die Stellen, die die Befunde betreffen. Alles andere bleibt Wort für Wort, auch Fettungen (Unicode-Fettschrift), Absätze, Zahlen, Namen und Quellen. Keine neuen Fakten.
 
 <befunde>
@@ -209,8 +209,9 @@ ${befunde.map((b) => `- ${b}`).join("\n")}
 </befunde>
 
 <tonfall>
-${tonfall.slice(0, 4000)}
+${tonfall.slice(0, 8000)}
 </tonfall>
+${form ? `<form>\n${form}\nBetrifft ein Befund die Länge, darf so viel umgeschrieben werden, wie die Länge verlangt.\n</form>\n` : ""}
 
 <caption>
 ${caption}
@@ -383,4 +384,93 @@ export function zahlenZusammenhangBefunde(caption: string, artikel: string): str
     }
   }
   return [...new Set(befunde)];
+}
+
+// ---------------------------------------------------------------------------
+// Gegenpruefung mit einem zweiten Modell
+// ---------------------------------------------------------------------------
+//
+// Opus schreibt, GPT-5.4 prueft gegen die Einstellungen der Person. Nur
+// deutliche Abweichungen zaehlen; sie werden noch waehrend der Erstellung
+// repariert. Was danach bleibt, zeigt der Entwurf als rote Pill.
+
+export const PRUEF_MODELL = "openai/gpt-5.4";
+export const SCHREIB_MODELL_NAME = "Claude Opus 5.5";
+export const PRUEF_MODELL_NAME = "GPT-5.4";
+
+export const GEGENPRUEFUNG_SCHEMA = {
+  type: "OBJECT",
+  required: ["abweichungen"],
+  properties: {
+    abweichungen: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        required: ["schwere", "regel", "stelle", "korrektur"],
+        properties: {
+          schwere: { type: "STRING", enum: ["hoch", "mittel", "gering"] },
+          regel: { type: "STRING", description: "Welche Einstellung verletzt ist, kurz." },
+          stelle: { type: "STRING", description: "Die betroffene Stelle, wörtlich aus der Caption, höchstens 15 Wörter." },
+          korrektur: { type: "STRING", description: "Was geändert werden muss, ein Satz." },
+        },
+      },
+    },
+  },
+};
+
+export type CaptionPruefung = {
+  status: "ok" | "auffaellig";
+  schreibmodell: string;
+  pruefmodell: string;
+  befunde: string[];
+  repariert: boolean;
+  fingerabdruck: string;
+};
+
+/** Kurzer Fingerabdruck der Caption; der Browser rechnet identisch. */
+export function captionFingerabdruck(text: string): string {
+  let h = 5381;
+  for (const z of String(text || "")) h = ((h * 33) ^ (z.codePointAt(0) || 0)) >>> 0;
+  return h.toString(16);
+}
+
+export function buildGegenpruefungPrompt(k: {
+  caption: string; tonfall: string; linkedinRegeln?: string; captionRegeln?: string; karte?: string; artikel: string;
+}): string {
+  return `Du prüfst eine LinkedIn-Caption gegen die Schreib-Einstellungen einer Person. Ein anderes Modell hat sie geschrieben. Melde nur, was deutlich von den Einstellungen abweicht oder sachlich nicht gedeckt ist. Geschmacksfragen und Formulierungen, die man auch anders machen könnte, sind keine Abweichung.
+
+Schwere:
+- hoch: klarer Verstoß gegen eine ausdrückliche Regel (verbotenes Wort oder Muster, falsche Sprache, Länge deutlich außerhalb der Vorgabe, verbotene Formatierung, Hashtags/Emojis/Links wo verboten) oder eine Aussage, Zahl, ein Name oder Zitat, das nicht im Artikel steht oder dort etwas anderes bedeutet.
+- mittel: deutlich hörbare Abweichung von der Stimme oder vom vorgegebenen Aufbau, die eine Leserin, die die Person kennt, sofort bemerken würde.
+- gering: alles andere. Gering nur melden, wenn es wirklich auffällt.
+Leere Liste, wenn die Caption passt.
+
+<tonfall>
+${k.tonfall.slice(0, 8000)}
+</tonfall>
+${k.captionRegeln ? `<caption_regeln>\n${k.captionRegeln}\n</caption_regeln>\n` : ""}${k.linkedinRegeln ? `<linkedin_regeln>\n${k.linkedinRegeln.slice(0, LINKEDIN_REGELN_LIMIT)}\n</linkedin_regeln>\n` : ""}${k.karte ? `<vorgaben_fuer_diesen_post>\n${k.karte}\n</vorgaben_fuer_diesen_post>\n` : ""}
+<artikel>
+${k.artikel.slice(0, 14000)}
+</artikel>
+
+<caption zeichen="${k.caption.length}">
+${k.caption}
+</caption>
+
+Antworte nur mit JSON nach dem Schema: {"abweichungen": [{"schwere": "...", "regel": "...", "stelle": "...", "korrektur": "..."}]}`;
+}
+
+/** Hoch und mittel werden repariert; gering bleibt still. */
+export function gegenpruefungBefunde(roh: unknown): string[] {
+  const liste = roh && typeof roh === "object" && Array.isArray((roh as Record<string, unknown>).abweichungen)
+    ? (roh as { abweichungen: Record<string, unknown>[] }).abweichungen : [];
+  return liste
+    .filter((a) => a && (a.schwere === "hoch" || a.schwere === "mittel"))
+    .map((a) => `${String(a.regel || "Einstellung").slice(0, 120)}: „${String(a.stelle || "").slice(0, 120)}“. ${String(a.korrektur || "").slice(0, 240)}`.trim())
+    .slice(0, 8);
+}
+
+/** Vorgaben der Variationskarte als Klartext fuer die Pruefung. */
+export function karteKlartext(karte: TonfallKarte | undefined): string {
+  return Object.entries(karte || {}).map(([m, w]) => KARTEN_TEXTE[m]?.[w] || "").filter(Boolean).join("\n");
 }
