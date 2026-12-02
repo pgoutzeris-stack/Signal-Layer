@@ -8210,6 +8210,11 @@ async function finishGeneratedAsset(assetId: string): Promise<void> {
           prompt: buildGegenpruefungPrompt({
             caption: caption(), tonfall: tonAntworten.tone_of_voice, linkedinRegeln: tonAntworten.linkedin_regeln,
             captionRegeln: formSatz, karte: karteKlartext(tonAntworten.tonfall_karte), artikel: assetContext.articleText,
+            quelle: [
+              `titel: ${String(assetArticle.title_de || assetArticle.title || "")}`,
+              `medium: ${(() => { try { return new URL(String(assetArticle.url || "")).hostname.replace(/^www\./, ""); } catch { return ""; } })()}`,
+              `datum: ${String(assetArticle.published_at || "").slice(0, 10)}`,
+            ].join("\n"),
           }),
           schema: GEGENPRUEFUNG_SCHEMA, maxOutputTokens: 3_000, temperature: 0,
           thinkingLevel: "low", reasoningEffort: "low", attempts: 2,

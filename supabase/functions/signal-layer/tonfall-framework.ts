@@ -211,6 +211,7 @@ ${befunde.map((b) => `- ${b}`).join("\n")}
 <tonfall>
 ${tonfall.slice(0, 8000)}
 </tonfall>
+Den Satzfluss erhalten: Übergänge und Nebensätze bleiben, keine Sätze in Fragmente zerlegen. Ersetzte Stellen fügen sich in den Rhythmus der Nachbarsätze ein.
 ${form ? `<form>\n${form}\nBetrifft ein Befund die Länge, darf so viel umgeschrieben werden, wie die Länge verlangt.\n</form>\n` : ""}
 
 <caption>
@@ -436,12 +437,15 @@ export function captionFingerabdruck(text: string): string {
 
 export function buildGegenpruefungPrompt(k: {
   caption: string; tonfall: string; linkedinRegeln?: string; captionRegeln?: string; karte?: string; artikel: string;
+  /** Titel, Medium und Datum des Artikels: die Quelle darf genannt werden. */
+  quelle?: string;
 }): string {
   return `Du prüfst eine LinkedIn-Caption gegen die Schreib-Einstellungen einer Person. Ein anderes Modell hat sie geschrieben. Melde nur, was deutlich von den Einstellungen abweicht oder sachlich nicht gedeckt ist. Geschmacksfragen und Formulierungen, die man auch anders machen könnte, sind keine Abweichung.
 
 Schwere:
 - hoch: klarer Verstoß gegen eine ausdrückliche Regel (verbotenes Wort oder Muster, falsche Sprache, Länge deutlich außerhalb der Vorgabe, verbotene Formatierung, Hashtags/Emojis/Links wo verboten) oder eine Aussage, Zahl, ein Name oder Zitat, das nicht im Artikel steht oder dort etwas anderes bedeutet.
-- mittel: deutlich hörbare Abweichung von der Stimme oder vom vorgegebenen Aufbau, die eine Leserin, die die Person kennt, sofort bemerken würde.
+- mittel: deutlich hörbare Abweichung von der Stimme oder vom vorgegebenen Aufbau, die eine Leserin, die die Person kennt, sofort bemerken würde. Dazu zählt ein abgehackter Satzrhythmus: mehrere kurze Hauptsätze oder Fragmente hintereinander ohne Übergang, wo der Tonfall verbundene Sätze vorsieht.
+Das Medium in <quelle> ist die belegte Quelle des Artikels. Es zu nennen („laut Bild“, „wie Bild berichtet“) ist richtig und keine Abweichung.
 - gering: alles andere. Gering nur melden, wenn es wirklich auffällt.
 Leere Liste, wenn die Caption passt.
 
@@ -449,7 +453,7 @@ Leere Liste, wenn die Caption passt.
 ${k.tonfall.slice(0, 8000)}
 </tonfall>
 ${k.captionRegeln ? `<caption_regeln>\n${k.captionRegeln}\n</caption_regeln>\n` : ""}${k.linkedinRegeln ? `<linkedin_regeln>\n${k.linkedinRegeln.slice(0, LINKEDIN_REGELN_LIMIT)}\n</linkedin_regeln>\n` : ""}${k.karte ? `<vorgaben_fuer_diesen_post>\n${k.karte}\n</vorgaben_fuer_diesen_post>\n` : ""}
-<artikel>
+${k.quelle ? `<quelle>\n${k.quelle}\n</quelle>\n` : ""}<artikel>
 ${k.artikel.slice(0, 14000)}
 </artikel>
 

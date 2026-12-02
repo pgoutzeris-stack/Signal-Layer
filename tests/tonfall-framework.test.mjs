@@ -182,3 +182,12 @@ test("Entwurf: Pill und Fingerabdruck im Browser wie im Server", async () => {
   const browserFn = new Function(`${/function captionFingerabdruck\(text\) \{[\s\S]*?\n  \}/.exec(studio)[0]}; return captionFingerabdruck;`)();
   for (const t of ["", "Hallo Welt", "𝗗𝗮𝘀 • Ü", "Satz.\n\nNoch einer."]) assert.equal(browserFn(t), fw.captionFingerabdruck(t));
 });
+
+test("Gegenprüfung kennt die Quelle, Reparatur hält den Satzfluss", async () => {
+  const fw = await import("../supabase/functions/signal-layer/tonfall-framework.ts");
+  const p = fw.buildGegenpruefungPrompt({ caption: "Laut Bild …", tonfall: "t", artikel: "a", quelle: "medium: bild.de" });
+  assert.match(p, /<quelle>\nmedium: bild\.de/);
+  assert.match(p, /keine Abweichung/);
+  assert.match(p, /abgehackter Satzrhythmus/);
+  assert.match(fw.buildCaptionReparaturPrompt("x", ["y"], "t"), /Satzfluss erhalten/);
+});
