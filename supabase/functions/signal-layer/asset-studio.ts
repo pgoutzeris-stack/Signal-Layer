@@ -3164,10 +3164,14 @@ Antworte ausschliesslich mit JSON: {"post_text": "..."}`;
 
 /** Caption aus dem eigenen Schritt: dieselbe Aufbereitung wie im Entwurf. */
 export function captionAusSchritt(roh: unknown, answers: LinkedinAnswers): string {
-  const text = captionText(roh, answers);
+  // Keine harte Kappung: Unicode-Fett zaehlt doppelt, und der Schnitt traf
+  // genau die reparierte Schlussfrage. Die Laenge steuern Prompt und Pruefung.
+  const roh2 = richText(roh, CAPTION_HOECHSTENS);
+  const text = answers.caption_regeln && !answers.caption_regeln.fett ? ohneFettung(roh2) : roh2;
   const regeln = answers.caption_regeln;
   return regeln && !regeln.fett ? text : sterneZuFett(text);
 }
+
 
 /** Unbelegte Zahlen in der Caption, leer heisst belegt. */
 export function captionUnbelegt(text: string, corpus: string): string[] {

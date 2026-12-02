@@ -78,3 +78,11 @@ test("Art Director liefert einen kurzen Auftrag mit einer Idee", () => {
   const drei = pb.privatBildAuftragAusBrief({ thema: "T", motiv: "M", marken_und_produkte: "Cupra, HanseMerkur und Wero" });
   assert.match(drei, /Relevante Marken und Produkte: Cupra, HanseMerkur\n/);
 });
+
+test("Bildauftrag: Markenname darf aufs Produkt", async () => {
+  const pb = await import("../supabase/functions/signal-layer/privat-bild.ts");
+  const a = pb.privatBildAuftragAusBrief({ thema: "Almdudler in Deutschland", kernaussage: "K", marken_und_produkte: "Almdudler Kräuterlimonade", markennamen: "Almdudler", motiv: "Eine Almdudler-Flasche mit Etikett stößt eine Tür auf." });
+  assert.match(a, /erlaubte Wörter im Bild: Almdudler \(nur als Markenname auf dem Produkt/);
+  const ohne = pb.privatBildAuftragAusBrief({ thema: "T", motiv: "M", markennamen: "" });
+  assert.match(ohne, /erlaubte Wörter im Bild: keine$/);
+});

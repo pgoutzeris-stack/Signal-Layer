@@ -229,7 +229,7 @@ export function privatBildBriefPrompt(stylePrompt: string, postText: string, tit
     "Du bist Art Director für persönliche LinkedIn-Beiträge und schreibst den Bildauftrag für einen Bildgenerator.",
     "Der Bildgenerator arbeitet nach der STILVORGABE unten. Entwickle genau eine Bildidee, die diese Stilvorgabe gut umsetzen kann, mit einem dominanten Blickfang und wenigen unterstützenden Elementen.",
     "Die Idee übersetzt die Kernaussage in eine konkrete, sofort verständliche Szene. Wer das Bild in einer Sekunde ansieht, versteht ohne Text, worum es geht.",
-    "MARKEN ZUERST: Kommt im Beitrag eine echte Marke mit zeigbarem Produkt vor, die zur Kernaussage gehört, steht ein klar erkennbares Produkt dieser Marke im Zentrum: typische Verpackung, Form, Farben und Markenname auf dem Produkt, so wie es im Regal steht. Die Bildidee baut auf diesem Produkt auf.",
+    "MARKEN ZUERST: Kommt im Beitrag eine echte Marke mit zeigbarem Produkt vor, die zur Kernaussage gehört, steht ein klar erkennbares Produkt dieser Marke im Zentrum: typische Verpackung, Form, Farben und Markenname auf dem Produkt, so wie es im Regal steht. Die Bildidee baut auf diesem Produkt auf. Nenne die Marke in der Motividee beim Namen („eine Almdudler-Flasche mit Etikett“), nicht umschrieben („eine Kräuterlimonadenflasche“), und trage sie in markennamen ein.",
     "Vorbild für eine gute Idee: Beitrag über Produkte mit Zusatznutzen, Bild zeigt einen Protein-Joghurt als muskulösen Becher, der einen schlichten Joghurt aus dem Regal schiebt. Ein Produkt, eine Handlung, sofort verstanden.",
     "Gibt der Beitrag keine solche Marke her, zeige ein generisches Produkt ohne Markennamen. Erfinde nie Marken, Fantasienamen oder Logos.",
     "Vermeide abstrakte Metaphern, die man erst erklären muss (Waagen, Nebelgestalten, Symbole), wenn ein Produkt die Aussage tragen kann.",
@@ -248,9 +248,10 @@ export const BILDSTIL_BRIEF_SCHEMA = {
     thema: { type: "STRING" },
     kernaussage: { type: "STRING" },
     marken_und_produkte: { type: "STRING" },
+    markennamen: { type: "STRING", description: "Nur die Markennamen, wie sie auf dem Produkt stehen, kommagetrennt, höchstens zwei. Leer, wenn keine echte Marke vorkommt." },
     motiv: { type: "STRING" },
   },
-  required: ["thema", "kernaussage", "marken_und_produkte", "motiv"],
+  required: ["thema", "kernaussage", "marken_und_produkte", "markennamen", "motiv"],
 };
 
 /** Aus der Antwort des Art Directors den BILDAUFTRAG in der Sprache des Masterprompts bauen. */
@@ -262,12 +263,17 @@ export function privatBildAuftragAusBrief(brief: unknown, modus: BriefModus = BR
   // Hoechstens zwei Marken, auch wenn das Modell mehr nennt.
   const marken = feld(r.marken_und_produkte, 200).split(/\s*(?:,|;|\bund\b|&)\s*/).filter(Boolean).slice(0, 2).join(", ");
   const motiv = feld(r.motiv, 900);
+  // Der Markenname gehoert aufs Produkt. Mit "erlaubte Woerter: keine" liess
+  // das Bildmodell ihn weg (Almdudler-Flasche ohne Etikett, 02.12.2026).
+  const namen = feld(r.markennamen, 120).split(/\s*[,;]\s*/).map((n) => n.replace(/[^\p{L}\p{N} &'.-]/gu, "").trim()).filter(Boolean).slice(0, 2);
   if (!thema || (!motiv && modus !== "leicht")) return "";
   return [
     `Beitrag oder Thema: ${thema}`,
     kern ? `Kernaussage: ${kern}` : "",
     marken ? `Relevante Marken und Produkte: ${marken}` : "",
     modus !== "leicht" && motiv ? `Konkrete Motividee: ${motiv}` : "",
-    "Zusätzlich erlaubte Wörter im Bild: keine",
+    namen.length
+      ? `Zusätzlich erlaubte Wörter im Bild: ${namen.join(", ")} (nur als Markenname auf dem Produkt, gut lesbar wie im Regal)`
+      : "Zusätzlich erlaubte Wörter im Bild: keine",
   ].filter(Boolean).join("\n");
 }

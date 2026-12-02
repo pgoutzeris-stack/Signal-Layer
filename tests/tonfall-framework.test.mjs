@@ -205,3 +205,11 @@ test("Fortschritt: Caption-Abschnitt nennt das Modell aus dem Lauf", async () =>
   assert.equal(eta.assetEtaStageApplies("linkedin", { caption: "ai" }, "caption"), false);
   assert.equal(eta.assetEtaStageApplies("memo", {}, "caption"), false);
 });
+
+test("Caption-Schritt kappt nicht bei 1.300: Unicode-Fett zählt doppelt", () => {
+  const a = studioBackend.normalizeAssetAnswers("linkedin", { asset_type: "single", caption: "ai_tone" });
+  a.tone_of_voice = "Kurz.";
+  const fett = "𝗙𝗲𝘁𝘁𝗲 𝗭𝘄𝗶𝘀𝗰𝗵𝗲𝗻𝘇𝗲𝗶𝗹𝗲\n".repeat(30);
+  const text = `${fett}\nWo entstehen bei dir die größten Reibungen?`;
+  assert.match(studioBackend.captionAusSchritt(text, a), /größten Reibungen\?$/);
+});
