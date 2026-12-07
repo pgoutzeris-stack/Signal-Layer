@@ -9326,6 +9326,7 @@ Deno.serve(async (req: Request) => {
           bildAuftrag: String(kcMeta.auftrag || ""), bildStil: String(kcMeta.stil || ""),
           bildVorhanden: kcSlides[0]?.variant === "KI" && Boolean(kcSlides[0]?.ki_layout),
           referenzAuftrag: kcReferenz ? kcReferenz.auftrag || "Unbekannt." : "",
+          stilReferenz: body.stil_referenz === true,
           verlauf, nachricht,
           systemInfo: (() => {
             const euro = (n: unknown) => Number.isFinite(Number(n)) && n !== null && n !== undefined ? `${Number(n).toFixed(3).replace(".", ",")} €` : "unbekannt";
@@ -9699,6 +9700,8 @@ Deno.serve(async (req: Request) => {
         const chatAuftrag = String(body.chat_auftrag || "").trim().slice(0, 1500);
         const basisBild = typeof body.bild_basis === "string" && istPrivatBild(body.bild_basis) ? String(body.bild_basis) : "";
         // Frueheres Visual derselben Person als Vorlage fuer ein einzelnes Element.
+        // Hochgeladene Stilreferenz aus dem KI-Editor (Browser verkleinert auf 150.000 Zeichen).
+        const stilRefBild = typeof body.stil_referenz === "string" && istPrivatBild(body.stil_referenz) && body.stil_referenz.length <= 200_000 ? String(body.stil_referenz) : "";
         const referenzBild = body.referenz_id ? (await ladeVisual(getAdminClient(), pbNutzer, String(body.referenz_id)))?.src || "" : "";
         if (chatAuftrag) auftrag = /erlaubte Wörter im Bild/i.test(chatAuftrag) ? chatAuftrag : `${chatAuftrag}\nZusätzlich erlaubte Wörter im Bild: keine`;
         if (!chatAuftrag) {
@@ -9757,6 +9760,11 @@ Deno.serve(async (req: Request) => {
           teile.push({ text: "REFERENZBILD (früheres Visual): Übernimm daraus nur das Element, das der BILDAUFTRAG nennt, in Form, Farbe und Strichstärke. Motiv, Marken und alles Übrige daraus nicht übernehmen." });
           teile.push({ inline_data: { mime_type: refMime, data: refDaten } });
         }
+        if (stilRefBild) {
+          const [, srMime, srDaten] = stilRefBild.match(/^data:([^;]+);base64,(.+)$/) || [];
+          teile.push({ text: "STILREFERENZ (von der Person hochgeladen): Übernimm Bildsprache, Farbwelt, Licht und Machart, soweit der BILDAUFTRAG das verlangt. Motive, Marken, Logos, Personen und Schrift daraus nicht übernehmen." });
+          teile.push({ inline_data: { mime_type: srMime, data: srDaten } });
+        }
         teile.push({ text: `BILDAUFTRAG:\n${auftrag}` });
         refs.forEach((ref, i) => { teile.push({ text: `SERIENREFERENZ ${i + 1}:` }); teile.push({ inline_data: ref }); });
         const anfrage = JSON.stringify({
@@ -9781,9 +9789,11 @@ Deno.serve(async (req: Request) => {
             const oa = await openaiBild({
               apiKey: openaiKey, modell: OPENAI_BILD_STANDARD, aspect: stil.aspect, auftrag,
               anweisung: bildstilSystemInstruction(stil.prompt, refs.length) + (basisBild ? "\nBEARBEITUNG: Bild 1 ist das aktuelle Bild. Ändere nur, was der BILDAUFTRAG verlangt; Motiv, Bildaufbau, Licht und alles Übrige bleiben so nah wie möglich daran." : "")
+                + (stilRefBild ? "\nSTILREFERENZ: Das als Stilreferenz markierte Bild hat die Person hochgeladen. Übernimm Bildsprache, Farbwelt, Licht und Machart, soweit der BILDAUFTRAG das verlangt; Motive, Marken, Logos, Personen und Schrift daraus nicht." : "")
                 + (referenzBild ? "\nREFERENZBILD: Das als Referenzbild markierte frühere Visual liefert nur das Element, das der BILDAUFTRAG nennt (Form, Farbe, Strichstärke). Motiv, Marken und alles Übrige daraus nicht übernehmen." : ""),
               bilder: [
                 ...(basisBild ? [{ data: basisBild.split(",")[1] || "", mimeType: (basisBild.match(/^data:([^;]+)/) || [])[1] || "image/jpeg", label: "Aktuelles Bild, das bearbeitet wird" }] : []),
+                ...(stilRefBild ? [{ data: stilRefBild.split(",")[1] || "", mimeType: (stilRefBild.match(/^data:([^;]+)/) || [])[1] || "image/jpeg", label: "Stilreferenz: hochgeladen, Bildsprache übernehmen, keine Motive" }] : []),
                 ...(referenzBild ? [{ data: referenzBild.split(",")[1] || "", mimeType: (referenzBild.match(/^data:([^;]+)/) || [])[1] || "image/jpeg", label: "Referenzbild: früheres Visual, nur das im Auftrag genannte Element übernehmen" }] : []),
                 ...refs.map((r, i) => ({ data: r.data, mimeType: r.mime_type, label: `Serienreferenz ${i + 1}: freigegebenes Beispiel dieser Bildserie, Qualität und Bildsprache übernehmen, keine Motive` })),
               ],

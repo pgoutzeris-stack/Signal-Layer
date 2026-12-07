@@ -112,6 +112,8 @@ export type KiKontext = {
   bildVorhanden: boolean;
   /** Vom Nutzer gewaehltes frueheres Visual, das als Referenzbild mitgeht. */
   referenzAuftrag?: string;
+  /** Die Person hat ein eigenes Bild als Stilreferenz hochgeladen. */
+  stilReferenz?: boolean;
   verlauf: KiNachricht[];
   nachricht: string;
   /** Fakten ueber Editor, Modelle und Kosten, fuer offene Antworten. */
@@ -176,6 +178,7 @@ export function kiChatPrompt(k: KiKontext): { system: string; prompt: string } {
     k.systemInfo ? `SYSTEMINFO (darf offen genannt werden):\n${kurz(k.systemInfo, 1500)}\n` : "",
     `BILDSTIL: ${kurz(k.bildStil, 100) || "LinkedIn Beitrag Privat"}`,
     `AKTUELLER BILDAUFTRAG:\n${kurz(k.bildAuftrag, 1500) || "Keiner."}`,
+    k.ziel === "bild" && k.stilReferenz ? "STILREFERENZ: Die Person hat ein Bild als Stilreferenz hochgeladen; es geht beim Visual mit. Beschreibe im Bildauftrag nicht dessen Stil nach, sondern verweise darauf (\"Bildsprache wie die Stilreferenz\"), wenn der Nutzer den Stil übernehmen will." : "",
     k.referenzAuftrag ? `REFERENZ-VISUAL (gewählt, geht als Referenzbild mit), sein Bildauftrag:\n${kurz(k.referenzAuftrag, 1200)}` : "",
     "",
     verlauf ? `BISHERIGER CHAT:\n${verlauf}\n` : "",

@@ -1627,6 +1627,12 @@ body.as-asset-fullscreen .review-track-popover{visibility:hidden!important; poin
 #as-overlay .as-ki-eingabe{display:flex; align-items:flex-end; gap:10px; margin:8px 16px 16px; padding:8px 8px 8px 16px; border:1px solid #e2e8f0; border-radius:18px; background:#fff; box-shadow:0 4px 16px rgba(15,23,42,.06); transition:border-color .15s, box-shadow .15s;}
 #as-overlay .as-ki-eingabe:focus-within{border-color:#93b8fd; box-shadow:0 0 0 3px rgba(32,110,251,.12);}
 #as-overlay .as-ki-eingabe textarea{flex:1; border:0; outline:0; resize:none; font-weight:400;font-size:14.5px;line-height:1.5;font-family:inherit; max-height:160px; padding:6px 0; background:transparent; color:#0f172a;}
+#as-overlay .as-ki-anhang{width:32px; height:32px; font-size:14px; flex:0 0 auto; border:0; border-radius:50%; background:transparent; color:#64748b; cursor:pointer; display:grid; place-items:center;}
+#as-overlay .as-ki-anhang:hover{background:#f1f5f9; color:#206efb;}
+#as-overlay .as-ki-stilref{display:flex; align-items:center; gap:8px; margin:8px 16px 0; padding:6px 8px; border-radius:12px; background:#f1f5f9; font-size:12.5px; color:#334155;}
+#as-overlay .as-ki-stilref img{width:36px; height:36px; object-fit:cover; border-radius:6px;}
+#as-overlay .as-ki-stilref span{flex:1;}
+#as-overlay .as-ki-stilref button{border:0; background:transparent; color:#64748b; cursor:pointer; padding:4px 6px;}
 #as-overlay .as-ki-senden{width:32px; height:32px; font-size:13px; flex:0 0 auto; border:0; border-radius:50%; background:#206efb; color:#fff; cursor:pointer; display:grid; place-items:center; transition:background .15s, transform .15s, opacity .15s;}
 #as-overlay .as-ki-senden:hover{background:#165fd9; transform:scale(1.05);}
 #as-overlay .as-ki-senden:disabled{opacity:.4; cursor:default; transform:none;}
@@ -2292,7 +2298,7 @@ import {
 // Nur noch für die beiden festen Porträts. Der Referenzinhalt selbst wandert
 // nie in ein erzeugtes Memo.
 import { MEMO_EXAMPLE } from "./memo-example.js?v=20261013-5";
-import { assetEtaLabel, assetEtaProgressPct, assetEtaRemainingMs, assetEtaStagesFromLog } from "./asset-eta.mjs?v=20261207-1";
+import { assetEtaLabel, assetEtaProgressPct, assetEtaRemainingMs, assetEtaStagesFromLog } from "./asset-eta.mjs?v=20261207-2";
 import { fehlerKlartext } from "./fehler-klartext.mjs?v=20261125-1";
 
 /* ─────────────────────────  Einstieg  ───────────────────────── */
@@ -5648,8 +5654,10 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
         asset_id: state.assetId, post_text: state.postText || "",
         ...(optionen.auftrag ? { chat_auftrag: optionen.auftrag } : {}),
         ...(optionen.referenz_id ? { referenz_id: optionen.referenz_id } : {}),
+        // Hochgeladene Stilreferenz, klein gehalten wegen der Grenze je Anfrage.
+        ...(optionen.stil_referenz ? { stil_referenz: optionen.stil_referenz } : {}),
         // Vorlage klein halten: das Gateway nimmt nur rund 512 KB je Anfrage.
-        ...(optionen.anpassen && privatBildSrc() ? { bild_basis: await alsJpegUnter(privatBildSrc(), 330000) } : {}),
+        ...(optionen.anpassen && privatBildSrc() ? { bild_basis: await alsJpegUnter(privatBildSrc(), optionen.stil_referenz ? 300000 : 330000) } : {}),
       });
       if (!res?.bild) throw new Error("Bild konnte nicht generiert werden.");
       let bild = String(res.bild);
@@ -6004,7 +6012,9 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
         <section class="as-ki-links" data-ki-links>${kiLinksHtml()}</section>
         <section class="as-ki-chat">
           <div class="as-ki-verlauf" data-ki-verlauf>${verlauf}${laeuft && !k.verlauf.some((n) => n.arbeitet && n.ziel === k.ziel) ? '<div class="as-ki-msg as-ki-msg--ki"><span class="as-ki-ava as-ki-ava--denkt"><i class="fa-solid fa-wand-magic-sparkles"></i></span><div class="as-ki-blase"><span class="as-ki-gedanke is-aktiv"><span class="as-ki-gedanke-titel">Denkt nach</span></span></div></div>' : ""}</div>
+          ${k.ziel === "bild" && k.stilReferenz ? `<div class="as-ki-stilref"><img src="${attr(k.stilReferenz)}" alt=""><span>Stilreferenz</span><button type="button" data-ki-stilref-weg aria-label="Stilreferenz entfernen"><i class="fa-solid fa-xmark"></i></button></div>` : ""}
           <form class="as-ki-eingabe" data-ki-form>
+            ${k.ziel === "bild" ? `<label class="as-ki-anhang" title="Stilreferenz hochladen" aria-label="Stilreferenz hochladen"><i class="fa-solid fa-paperclip"></i><input type="file" accept="image/jpeg,image/png,image/webp" data-ki-stilref hidden></label>` : ""}
             <textarea rows="1" data-ki-eingabe placeholder="${k.ziel === "bild" ? "Was soll sich am Visual ändern?" : "Was soll sich an der Caption ändern?"}" aria-label="Nachricht an die KI">${esc(eingabeVorher)}</textarea>
             <button type="submit" class="as-ki-senden" aria-label="Senden"${laeuft ? " disabled" : ""}><i class="fa-solid fa-arrow-up"></i></button>
           </form>
@@ -6271,7 +6281,7 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     if (feld) { feld.value = ""; feld.style.height = "auto"; }
     kiEditorZeichne();
     try {
-      const res = await api("ki_chat", { asset_id: state.assetId, ziel, nachricht, modell: k.modell, caption: k.entwurf, ...(optionen.referenz_id ? { referenz_id: optionen.referenz_id } : {}) });
+      const res = await api("ki_chat", { asset_id: state.assetId, ziel, nachricht, modell: k.modell, caption: k.entwurf, ...(optionen.referenz_id ? { referenz_id: optionen.referenz_id } : {}), ...(ziel === "bild" && k.stilReferenz ? { stil_referenz: true } : {}) });
       const eintrag = { rolle: "ki", ziel, gedanken: String(res?.gedanken || ""), status: res?.status || "", text: String(res?.antwort || ""), caption: res?.caption || "", bild_auftrag: res?.bild_auftrag || "", bild_modus: res?.bild_modus || "", karte: res?.karte || null, guardrail: res?.guardrail || null, regeln: Array.isArray(res?.regeln) ? res.regeln : null, referenz_id: optionen.referenz_id || "" };
       if (res?.stats) k.stats = res.stats;
       // Caption-Vorschlaege landen direkt im Editor, mit Version und Autosave.
@@ -6307,7 +6317,7 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     k.erzeugtVisual = true;
     k.hinweisVisual = "";
     kiEditorZeichne();
-    await bauePrivatBild({ auftrag: n.bild_auftrag, anpassen: n.bild_modus === "anpassen", notiz: n.anfrage || "", referenz_id: n.referenz_id || "" });
+    await bauePrivatBild({ auftrag: n.bild_auftrag, anpassen: n.bild_modus === "anpassen", notiz: n.anfrage || "", referenz_id: n.referenz_id || "", stil_referenz: k.stilReferenz || "" });
     k.laeuft.bild = false;
     k.erzeugtVisual = false;
     n.arbeitet = false;
@@ -6352,6 +6362,7 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     if (kiFmt) { captionFormatieren(kiEditor.querySelector("[data-ki-text]"), kiFmt.getAttribute("data-ki-fmt")); return; }
     const chip = event.target.closest("[data-ki-chip]");
     if (chip) { void kiSenden(chip.getAttribute("data-ki-chip")); return; }
+    if (event.target.closest("[data-ki-stilref-weg]")) { k.stilReferenz = ""; kiEditorZeichne(); return; }
     const visualWahl = event.target.closest("[data-ki-visual]");
     if (visualWahl && !visualWahl.disabled) {
       const n = k.verlauf[Number(visualWahl.getAttribute("data-ki-msg"))];
@@ -6391,6 +6402,21 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     const bild = event.target.closest("[data-ki-visual]");
     if (bild && !bild.disabled) { void kiVisualErzeugen(k.verlauf[Number(bild.getAttribute("data-ki-visual"))]); }
   });
+  kiEditor.addEventListener("change", async (event) => {
+    const feld = event.target.closest?.("[data-ki-stilref]");
+    const datei = feld?.files?.[0];
+    if (!datei || !state.ki) return;
+    feld.value = "";
+    if (!/^image\/(jpeg|png|webp)$/.test(datei.type)) { state.ki.hinweisVisual = "Nur JPG, PNG oder WebP."; kiEditorZeichne(); return; }
+    try {
+      const roh = await new Promise((ok, fehler) => { const leser = new FileReader(); leser.onload = () => ok(String(leser.result)); leser.onerror = fehler; leser.readAsDataURL(datei); });
+      state.ki.stilReferenz = await alsJpegUnter(roh, 130000);
+    } catch {
+      state.ki.hinweisVisual = "Bild konnte nicht gelesen werden.";
+    }
+    kiEditorZeichne();
+  });
+
   kiEditor.addEventListener("input", (event) => {
     const k = state.ki;
     if (!k) return;
