@@ -8813,6 +8813,9 @@ async function haupt(req: Request): Promise<Response> {
     const { data: person } = await getAdminClient().schema("users").from("profiles").select("id").eq("id", alsNutzer).maybeSingle();
     if (!person) return unauthorizedResponse(req, origin);
     auth = { userId: alsNutzer };
+  } else if (action === "ki_kennzeichen_nachziehen") {
+    isScheduled = await isScheduledTrigger(req);
+    if (!isScheduled) return unauthorizedResponse(req, origin);
   } else if (action === "ki_visual_slide" || action === "ki_visual_bild" || action === "privat_bild" || action === "marken_check" || action === "ki_chat") {
     // Neben dem User-JWT auch per Cron-Secret, damit der Betrieb ein Visual
     // fuer den Eigentuemer des Assets nachbauen und pruefen kann.
@@ -10175,6 +10178,39 @@ async function haupt(req: Request): Promise<Response> {
           auftrag,
           kosten_eur: Math.round(bildKostenEur * 10000) / 10000,
         });
+      }
+
+      // Rueckwirkend: alte Visuals pruefen und kennzeichnen (nur Betrieb, kleine Pakete).
+      case "ki_kennzeichen_nachziehen": {
+        if (!isScheduled) return errorResponse(origin, "Nicht erlaubt", 403);
+        const paket = Math.max(1, Math.min(6, Number(body.limit) || 3));
+        const admin = getAdminClient().schema("signal_layer");
+        const { data: kandidaten, error: kFehler } = await admin.from("generated_assets").select("id, payload")
+          .like("payload->slides->0->>ki_layout", "%data-ki-bild%").is("payload->slides->0->ki_bild_meta->ki_kennzeichen", null)
+          .order("created_at", { ascending: true }).limit(paket);
+        if (kFehler) return errorResponse(origin, kFehler.message, 500);
+        const { stile } = await bildStile();
+        const geminiKey = await getGeminiKey().catch(() => "");
+        const bearbeitet: Record<string, unknown>[] = [];
+        for (const k of kandidaten || []) {
+          const pl = (k.payload || {}) as Record<string, unknown>;
+          const folien = Array.isArray(pl.slides) ? [...pl.slides as Record<string, unknown>[]] : [];
+          const f0 = folien[0] || {};
+          const bild = (/src="(data:image\/[a-z]+;base64,[A-Za-z0-9+/=]+)"/.exec(String(f0.ki_layout || "")) || [])[1] || "";
+          const stil = waehleBildStil(stile, String(f0.ki_bild_stil || ""));
+          const kk = bild ? await pruefeKiKennzeichen(stil, bild, geminiKey, String(k.id)) : { an: false, quelle: "ungeprüft", grund: "kein Bild", kosten: 0 };
+          const kenn = { an: kk.an, quelle: kk.quelle, grund: kk.grund };
+          const meta = { ...((f0.ki_bild_meta || {}) as Record<string, unknown>), ki_kennzeichen: kenn };
+          folien[0] = { ...f0, ki_bild_meta: meta, ki_layout: bild ? privatBildLayout(bild, stil?.aspect || "1:1", stil?.name || "", kenn.an) : f0.ki_layout };
+          await admin.from("generated_assets").update({ payload: { ...pl, slides: folien } }).eq("id", k.id);
+          const aktiv = String(((pl.version_aktiv || {}) as Record<string, string>).bild || "");
+          if (aktiv) {
+            const { data: av } = await admin.from("asset_versionen").select("meta").eq("id", aktiv).maybeSingle();
+            if (av) await admin.from("asset_versionen").update({ meta: { ...((av.meta || {}) as Record<string, unknown>), bild_meta: meta } }).eq("id", aktiv);
+          }
+          bearbeitet.push({ id: k.id, ...kenn });
+        }
+        return corsResponse(origin, { bearbeitet, mehr: (kandidaten || []).length === paket });
       }
 
       // Das fertige Bild (bei rootsLogo-Stilen mit Wortmarke) als Folie ablegen.
