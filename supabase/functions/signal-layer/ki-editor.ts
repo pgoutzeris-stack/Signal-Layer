@@ -89,11 +89,13 @@ export const KI_CHAT_SCHEMA = {
     caption: { type: "STRING" },
     bild_modus: { type: "STRING", enum: ["anpassen", "neu", "keiner"] },
     bild_auftrag: { type: "STRING" },
+    anhang_rolle: { type: "STRING", enum: ["keine", "objekte", "stil", "motiv"] },
+    anhang_hinweis: { type: "STRING" },
     zeige: { type: "STRING", enum: ["keine", "tone_of_voice", "bildstil", "regeln"] },
     visual_suche: { type: "STRING" },
     regel: { type: "STRING", enum: ["keine", "thema", "fakten", "personen", "vertraulichkeit", "stimme", "format", "visual", "sicherheit"] },
   },
-  required: ["gedanken", "status", "antwort", "caption", "bild_modus", "bild_auftrag", "zeige", "visual_suche", "regel"],
+  required: ["gedanken", "status", "antwort", "caption", "bild_modus", "bild_auftrag", "anhang_rolle", "anhang_hinweis", "zeige", "visual_suche", "regel"],
 };
 
 export type KiKontext = {
@@ -180,7 +182,17 @@ export function kiChatPrompt(k: KiKontext): { system: string; prompt: string } {
     k.systemInfo ? `SYSTEMINFO (darf offen genannt werden):\n${kurz(k.systemInfo, 1500)}\n` : "",
     `BILDSTIL: ${kurz(k.bildStil, 100) || "LinkedIn Beitrag Privat"}`,
     `AKTUELLER BILDAUFTRAG:\n${kurz(k.bildAuftrag, 1500) || "Keiner."}`,
-    k.ziel === "bild" && k.stilReferenz ? (k.stilReferenzSichtbar ? "STILREFERENZ: Das beigefügte Bild ist die hochgeladene Stilreferenz der Person. Sieh es dir an, wenn sie darauf verweist (\"schau hier\", \"wie im Bild\"), und beziehe dich konkret darauf. " : "Du kannst die Stilreferenz nicht sehen; bitte bei Bedarf um eine Beschreibung oder ein anderes Modell. ") + "STILREFERENZ: Die Person hat ein Bild als Stilreferenz hochgeladen; es geht beim Visual mit. Beschreibe im Bildauftrag nicht dessen Stil nach, sondern verweise darauf (\"Bildsprache wie die Stilreferenz\"), wenn der Nutzer den Stil übernehmen will. Will er Objekte daraus (Produkte, Verpackungen, Flaschen), benenne sie im Bildauftrag ausdrücklich: \"die Flaschen aus der Stilreferenz originalgetreu übernehmen\", und beschreibe sie zusätzlich knapp nach dem, was du im Bild siehst (Farbe, Form, Etikett). Bezieht sich die Person auf das bestehende Visual, nimm bild_modus anpassen." : "",
+    k.ziel === "bild" && k.stilReferenz ? [
+      k.stilReferenzSichtbar
+        ? "ANHANG: Das beigefügte Bild hat die Person in den Chat gehängt. Sieh es dir an, wenn sie darauf verweist."
+        : "ANHANG: Die Person hat ein Bild angehängt. Du kannst es nicht sehen; frag bei Bedarf nach einer Beschreibung.",
+      "Der Anhang hat keine feste Rolle. Entscheide bei JEDER Nachricht neu aus ihrem Wortlaut, wofür er dient, und setze anhang_rolle:",
+      "- objekte: sie will einzelne Dinge daraus (\"nimm die Flaschen daraus\", \"tausch das Produkt gegen das im Anhang\"). anhang_hinweis nennt genau diese Dinge und beschreibt sie knapp nach dem, was du siehst (Anzahl, Farbe, Form, Etikett). Alles andere am Visual bleibt; bild_modus anpassen, wenn ein Visual da ist.",
+      "- stil: sie will Look, Farbwelt, Licht oder Machart des Anhangs, nicht dessen Inhalt.",
+      "- motiv: sie will das Bild des Anhangs als Vorlage für Aufbau und Inhalt.",
+      "- keine: die Nachricht hat mit dem Anhang nichts zu tun. Im Zweifel keine, nicht stil.",
+      "Bei objekte und stil beschreibt der bild_auftrag das Ziel-Visual vollständig aus Sicht des aktuellen Bildes: was bleibt, was getauscht wird. Den Anhang nennt er nur für die getauschten Dinge.",
+    ].join("\n") : "",
     k.referenzAuftrag ? `REFERENZ-VISUAL (gewählt, geht als Referenzbild mit), sein Bildauftrag:\n${kurz(k.referenzAuftrag, 1200)}` : "",
     "",
     verlauf ? `BISHERIGER CHAT:\n${verlauf}\n` : "",
@@ -191,7 +203,7 @@ export function kiChatPrompt(k: KiKontext): { system: string; prompt: string } {
 
 
 /** Antwort des Modells pruefen und kappen. */
-export function kiChatErgebnis(roh: unknown, ziel: KiZiel): { gedanken: string; status: string; antwort: string; caption: string; bild_modus: string; bild_auftrag: string; zeige: string; visual_suche: string; regel: string } {
+export function kiChatErgebnis(roh: unknown, ziel: KiZiel): { gedanken: string; status: string; antwort: string; caption: string; bild_modus: string; bild_auftrag: string; anhang_rolle: string; anhang_hinweis: string; zeige: string; visual_suche: string; regel: string } {
   const r = (roh && typeof roh === "object" ? roh : {}) as Record<string, unknown>;
   const status = ["vorschlag", "rueckfrage", "abgelehnt", "info"].includes(String(r.status)) ? String(r.status) : "rueckfrage";
   // Manche Modelle packen die Caption in einen Codeblock.
@@ -207,7 +219,9 @@ export function kiChatErgebnis(roh: unknown, ziel: KiZiel): { gedanken: string; 
   const gedanken = String(r.gedanken || "").trim().replace(/\s[—–]\s/g, ". ").slice(0, 1200);
   const auftrag = visualSuche ? "" : bildAuftrag;
   const st = visualSuche ? "rueckfrage" : status === "vorschlag" && !caption && !auftrag ? (zeige ? "info" : "rueckfrage") : status;
-  return { gedanken, status: st, antwort, caption, bild_modus: auftrag ? bildModus : "", bild_auftrag: auftrag, zeige, visual_suche: visualSuche, regel };
+  const anhangRolle = auftrag && ["objekte", "stil", "motiv"].includes(String(r.anhang_rolle)) ? String(r.anhang_rolle) : "keine";
+  const anhangHinweis = anhangRolle === "keine" ? "" : String(r.anhang_hinweis || "").replace(/\s+/g, " ").trim().slice(0, 400);
+  return { gedanken, status: st, antwort, caption, bild_modus: auftrag ? bildModus : "", bild_auftrag: auftrag, anhang_rolle: anhangRolle, anhang_hinweis: anhangHinweis, zeige, visual_suche: visualSuche, regel };
 }
 
 /** Verdichten: der lange Verlauf wird zu einer Zusammenfassung, die als erste Nachricht stehen bleibt. */

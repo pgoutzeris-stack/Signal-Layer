@@ -5711,6 +5711,20 @@ async function callPerplexityStreaming(options: ModelCallOptions): Promise<Model
   }
 }
 
+/** Was das Bildmodell mit dem Anhang aus dem KI-Editor tun soll, je nach Rolle aus dem Chat. */
+function anhangAnweisung(rolle: string, hinweis: string, mitBasis: boolean): string {
+  const rest = mitBasis
+    ? "Bildaufbau, Hintergrund, Perspektive, Licht, Farbwelt, Pfeile, Grafiken und alle übrigen Elemente kommen ausschließlich aus dem AKTUELLEN BILD und bleiben dort, wo sie sind"
+    : "Bildaufbau, Hintergrund, Licht und Stil kommen aus BILDAUFTRAG und Bildstil, nicht aus dem Anhang";
+  if (rolle === "objekte") {
+    return `ANHANG (von der Person hochgeladen) ist nur eine Teilequelle. Entnimm daraus ausschließlich: ${hinweis || "die im BILDAUFTRAG genannten Objekte"}. Übernimm diese originalgetreu in Form, Farbe, Proportion und Etikettgestaltung und setze sie an die Stelle der entsprechenden Objekte. ${rest}. Hintergrund, Anordnung, Licht und Stimmung des Anhangs NICHT übernehmen. Personen nie; Schrift nur im Rahmen der erlaubten Wörter.`;
+  }
+  if (rolle === "motiv") {
+    return "ANHANG (von der Person hochgeladen) ist die Vorlage für Bildaufbau und Motiv. Setze ihn im Bildstil um, soweit der BILDAUFTRAG nichts anderes sagt. Personen nie identisch übernehmen; Schrift nur im Rahmen der erlaubten Wörter.";
+  }
+  return `ANHANG (von der Person hochgeladen) liefert nur Bildsprache, Farbwelt, Licht und Machart${hinweis ? ` (${hinweis})` : ""}. Motive, Objekte, Marken, Personen und Schrift daraus nicht übernehmen.${mitBasis ? " Bildaufbau und Inhalt bleiben wie im AKTUELLEN BILD." : ""}`;
+}
+
 /** Den bisher geschriebenen Wert von "gedanken" aus halbfertigem JSON lesen. */
 function teilGedanken(json: string): string {
   const m = /"gedanken"\s*:\s*"/.exec(json);
@@ -9527,7 +9541,7 @@ async function haupt(req: Request): Promise<Response> {
         const jetzt = new Date().toISOString();
         const neuerVerlauf = [...verlauf,
           { rolle: "nutzer", ziel, text: nachricht, zeit: jetzt },
-          { rolle: "ki", ziel, text: [ergebnis.antwort, ergebnis.caption ? `[Caption-Vorschlag]\n${ergebnis.caption}` : "", ergebnis.bild_auftrag ? `[Bildauftrag ${ergebnis.bild_modus}]\n${ergebnis.bild_auftrag}` : ""].filter(Boolean).join("\n\n"), status: ergebnis.status, gedanken: ergebnis.gedanken, zeit: jetzt },
+          { rolle: "ki", ziel, text: [ergebnis.antwort, ergebnis.caption ? `[Caption-Vorschlag]\n${ergebnis.caption}` : "", ergebnis.bild_auftrag ? `[Bildauftrag ${ergebnis.bild_modus}${ergebnis.anhang_rolle !== "keine" ? `, Anhang: ${ergebnis.anhang_rolle}${ergebnis.anhang_hinweis ? ` (${ergebnis.anhang_hinweis})` : ""}` : ""}]\n${ergebnis.bild_auftrag}` : ""].filter(Boolean).join("\n\n"), status: ergebnis.status, gedanken: ergebnis.gedanken, zeit: jetzt },
         ].slice(-60);
         // Betriebsprobe (Cron-Secret mit probe) schreibt keinen Verlauf.
         if (!(isScheduled && body.probe === true)) {
@@ -9839,7 +9853,11 @@ async function haupt(req: Request): Promise<Response> {
         const basisBild = typeof body.bild_basis === "string" && istPrivatBild(body.bild_basis) ? String(body.bild_basis) : "";
         // Frueheres Visual derselben Person als Vorlage fuer ein einzelnes Element.
         // Hochgeladene Stilreferenz aus dem KI-Editor (Browser verkleinert auf 150.000 Zeichen).
-        const stilRefBild = typeof body.stil_referenz === "string" && istPrivatBild(body.stil_referenz) && body.stil_referenz.length <= 200_000 ? String(body.stil_referenz) : "";
+        // Rolle des Anhangs entscheidet der Chat je Nachricht; ohne Angabe gilt stil (alter Weg).
+        const anhangRolle = ["objekte", "stil", "motiv", "keine"].includes(String(body.anhang_rolle)) ? String(body.anhang_rolle) : "stil";
+        const anhangHinweis = String(body.anhang_hinweis || "").replace(/\s+/g, " ").trim().slice(0, 400);
+        const stilRefBild = anhangRolle !== "keine" && typeof body.stil_referenz === "string" && istPrivatBild(body.stil_referenz) && body.stil_referenz.length <= 200_000 ? String(body.stil_referenz) : "";
+        const anhangText = anhangAnweisung(anhangRolle, anhangHinweis, Boolean(basisBild));
         const referenzBild = body.referenz_id ? (await ladeVisual(getAdminClient(), pbNutzer, String(body.referenz_id)))?.src || "" : "";
         if (chatAuftrag) auftrag = /erlaubte Wörter im Bild/i.test(chatAuftrag) ? chatAuftrag : `${chatAuftrag}\nZusätzlich erlaubte Wörter im Bild: keine`;
         if (!chatAuftrag) {
@@ -9900,7 +9918,7 @@ async function haupt(req: Request): Promise<Response> {
         }
         if (stilRefBild) {
           const [, srMime, srDaten] = stilRefBild.match(/^data:([^;]+);base64,(.+)$/) || [];
-          teile.push({ text: "STILREFERENZ (von der Person hochgeladen): Übernimm Bildsprache, Farbwelt, Licht und Machart, soweit der BILDAUFTRAG das verlangt. Nennt der BILDAUFTRAG Objekte oder Produkte aus der Stilreferenz (etwa \"die Flaschen aus der Stilreferenz\"), übernimm genau diese originalgetreu in Form, Farbe, Proportion und Etikettgestaltung. Alles andere daraus nicht übernehmen, Personen nie; Schrift nur im Rahmen der erlaubten Wörter." });
+          teile.push({ text: anhangText });
           teile.push({ inline_data: { mime_type: srMime, data: srDaten } });
         }
         teile.push({ text: `BILDAUFTRAG:\n${auftrag}` });
@@ -9927,11 +9945,11 @@ async function haupt(req: Request): Promise<Response> {
             const oa = await openaiBild({
               apiKey: openaiKey, modell: OPENAI_BILD_STANDARD, aspect: stil.aspect, auftrag,
               anweisung: bildstilSystemInstruction(stil.prompt, refs.length) + (basisBild ? "\nBEARBEITUNG: Bild 1 ist das aktuelle Bild. Ändere nur, was der BILDAUFTRAG verlangt; Motiv, Bildaufbau, Licht und alles Übrige bleiben so nah wie möglich daran." : "")
-                + (stilRefBild ? "\nSTILREFERENZ: Das als Stilreferenz markierte Bild hat die Person hochgeladen. Übernimm Bildsprache, Farbwelt, Licht und Machart, soweit der BILDAUFTRAG das verlangt. Nennt der BILDAUFTRAG Objekte oder Produkte aus der Stilreferenz, übernimm genau diese originalgetreu in Form, Farbe, Proportion und Etikettgestaltung; alles andere daraus nicht, Personen nie." : "")
+                + (stilRefBild ? "\n" + anhangText : "")
                 + (referenzBild ? "\nREFERENZBILD: Das als Referenzbild markierte frühere Visual liefert nur das Element, das der BILDAUFTRAG nennt (Form, Farbe, Strichstärke). Motiv, Marken und alles Übrige daraus nicht übernehmen." : ""),
               bilder: [
                 ...(basisBild ? [{ data: basisBild.split(",")[1] || "", mimeType: (basisBild.match(/^data:([^;]+)/) || [])[1] || "image/jpeg", label: "Aktuelles Bild, das bearbeitet wird" }] : []),
-                ...(stilRefBild ? [{ data: stilRefBild.split(",")[1] || "", mimeType: (stilRefBild.match(/^data:([^;]+)/) || [])[1] || "image/jpeg", label: "Stilreferenz: hochgeladen, Bildsprache übernehmen, Objekte nur wenn der Auftrag sie nennt" }] : []),
+                ...(stilRefBild ? [{ data: stilRefBild.split(",")[1] || "", mimeType: (stilRefBild.match(/^data:([^;]+)/) || [])[1] || "image/jpeg", label: anhangRolle === "objekte" ? `Anhang: nur Quelle für ${anhangHinweis || "die im Auftrag genannten Objekte"}, sonst nichts übernehmen` : anhangRolle === "motiv" ? "Anhang: Vorlage für Bildaufbau und Motiv" : "Anhang: nur Bildsprache, Farbwelt und Licht, keine Motive" }] : []),
                 ...(referenzBild ? [{ data: referenzBild.split(",")[1] || "", mimeType: (referenzBild.match(/^data:([^;]+)/) || [])[1] || "image/jpeg", label: "Referenzbild: früheres Visual, nur das im Auftrag genannte Element übernehmen" }] : []),
                 ...refs.map((r, i) => ({ data: r.data, mimeType: r.mime_type, label: `Serienreferenz ${i + 1}: freigegebenes Beispiel dieser Bildserie, Qualität und Bildsprache übernehmen, keine Motive` })),
               ],
