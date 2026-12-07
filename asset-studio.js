@@ -2306,7 +2306,7 @@ import {
 // Nur noch für die beiden festen Porträts. Der Referenzinhalt selbst wandert
 // nie in ein erzeugtes Memo.
 import { MEMO_EXAMPLE } from "./memo-example.js?v=20261013-5";
-import { assetEtaLabel, assetEtaProgressPct, assetEtaRemainingMs, assetEtaStagesFromLog } from "./asset-eta.mjs?v=20261207-5";
+import { assetEtaLabel, assetEtaProgressPct, assetEtaRemainingMs, assetEtaStagesFromLog } from "./asset-eta.mjs?v=20261207-6";
 import { fehlerKlartext } from "./fehler-klartext.mjs?v=20261125-1";
 
 /* ─────────────────────────  Einstieg  ───────────────────────── */
@@ -5986,13 +5986,15 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     const auswahl = fokusTextfeld ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
     // Chat folgt dem gewaehlten Stand: was nach diesem Stand kam, ist ausgeblendet.
     const bis = kiVerlaufBis(k.ziel);
-    const spaeter = (n) => bis && n.ziel === k.ziel && kiNachStand(n, bis);
+    // Was in dieser Sitzung auf dem gewaehlten Stand neu geschrieben wurde, bleibt immer sichtbar.
+    const spaeter = (n) => bis && n.ziel === k.ziel && !n.zweig && kiNachStand(n, bis);
     const ausgeblendet = k.verlauf.filter(spaeter).length;
     const verlaufEigen = k.verlauf.map((n, i) => [n, i]).filter(([n]) => (n.ziel === k.ziel || n.status === "zusammenfassung") && !spaeter(n));
     const laeuft = k.laeuft[k.ziel];
     const standHinweis = ausgeblendet ? `<div class="as-ki-standhinweis"><i class="fa-solid fa-clock-rotate-left"></i>Chat auf Stand ${k.versionen[k.ziel].index + 1} von ${k.versionen[k.ziel].liste.length} · ${ausgeblendet} spätere Nachrichten ausgeblendet</div>` : "";
     const verlauf = verlaufEigen.length
       ? verlaufEigen.map(([n, i]) => kiNachrichtHtml(n, i)).join("") + standHinweis
+      : laeuft || ausgeblendet ? standHinweis
       : `<div class="as-ki-start">${KI_CHIPS[k.ziel].map((t, j) => `<button type="button" class="as-ki-chip" data-ki-chip="${attr(t)}" style="animation-delay:${0.05 + j * 0.06}s${k.chipsGezeigt?.[k.ziel] ? ";animation:none" : ""}">${esc(t)}</button>`).join("")}<button type="button" class="as-ki-chip as-ki-chip--regel" data-ki-regeln style="animation-delay:.3s${k.chipsGezeigt?.[k.ziel] ? ";animation:none" : ""}"><i class="fa-solid fa-shield-halved"></i>ROOTS-Guardrails</button></div>`;
     const sichtbar = state.answers.profile === "private" && state.answers.asset_type !== "carousel";
     const erstmals = !kiEditor.firstElementChild;
@@ -6206,6 +6208,8 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     const v = k.versionen[art];
     k.vcache = k.vcache || {};
     v.offen = false; v.frage = null;
+    // Ausdruecklicher Sprung: ab jetzt zaehlt wieder nur die Zeit.
+    (k.verlauf || []).forEach((n) => { if (n.ziel === art) delete n.zweig; });
     if (art === "caption" && k.entwurf !== k.captionBasis) await kiHandarbeitSichern();
     // Der letzte Klick zaehlt; spaetere Antworten aelterer Klicks werden verworfen.
     const sprung = (k.sprung = (k.sprung || 0) + 1);
@@ -6330,7 +6334,7 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     // Weiterschreiben auf einem aelteren Stand verwirft den spaeteren Chat dieses Bereichs.
     const verlaufBis = kiVerlaufBis(ziel);
     if (verlaufBis) k.verlauf = k.verlauf.filter((n) => !(n.ziel === ziel && kiNachStand(n, verlaufBis)));
-    const nutzerEintrag = { rolle: "nutzer", ziel, text: optionen.anzeige || nachricht, zeit: new Date().toISOString() };
+    const nutzerEintrag = { rolle: "nutzer", ziel, text: optionen.anzeige || nachricht, zeit: new Date().toISOString(), zweig: true };
     k.verlauf.push(nutzerEintrag);
     k.laeuft[ziel] = true;
     const feld = kiEditor.querySelector("[data-ki-eingabe]");
@@ -6345,7 +6349,7 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
       const denkStart = k.live?.start || Date.now();
       k.live = null;
       if (res?.zeit) nutzerEintrag.zeit = res.zeit;
-      const eintrag = { rolle: "ki", ziel, zeit: res?.zeit || new Date().toISOString(), liveGesehen, denkStart, gedanken: String(res?.gedanken || ""), status: res?.status || "", text: String(res?.antwort || ""), caption: res?.caption || "", bild_auftrag: res?.bild_auftrag || "", bild_modus: res?.bild_modus || "", anhang_rolle: res?.anhang_rolle || "", anhang_hinweis: res?.anhang_hinweis || "", karte: res?.karte || null, guardrail: res?.guardrail || null, regeln: Array.isArray(res?.regeln) ? res.regeln : null, referenz_id: optionen.referenz_id || "" };
+      const eintrag = { rolle: "ki", ziel, zweig: true, zeit: res?.zeit || new Date().toISOString(), liveGesehen, denkStart, gedanken: String(res?.gedanken || ""), status: res?.status || "", text: String(res?.antwort || ""), caption: res?.caption || "", bild_auftrag: res?.bild_auftrag || "", bild_modus: res?.bild_modus || "", anhang_rolle: res?.anhang_rolle || "", anhang_hinweis: res?.anhang_hinweis || "", karte: res?.karte || null, guardrail: res?.guardrail || null, regeln: Array.isArray(res?.regeln) ? res.regeln : null, referenz_id: optionen.referenz_id || "" };
       if (res?.stats) k.stats = res.stats;
       // Caption-Vorschlaege landen direkt im Editor, mit Version und Autosave.
       if (eintrag.caption) eintrag.version = kiCaptionSetzen(sterneZuFett(eintrag.caption), nachricht);
@@ -6362,7 +6366,7 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
       }
     } catch (err) {
       k.live = null;
-      k.verlauf.push({ rolle: "ki", ziel, status: "fehler", anfrage: nachricht, text: err && err.message ? fehlerKlartext(String(err.message)) : "Die KI hat nicht geantwortet." });
+      k.verlauf.push({ rolle: "ki", ziel, zweig: true, status: "fehler", anfrage: nachricht, text: err && err.message ? fehlerKlartext(String(err.message)) : "Die KI hat nicht geantwortet." });
     }
     k.laeuft[ziel] = false;
     if (!state.ki?.offen) return;
