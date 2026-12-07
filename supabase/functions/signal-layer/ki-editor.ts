@@ -90,9 +90,10 @@ export const KI_CHAT_SCHEMA = {
     bild_modus: { type: "STRING", enum: ["anpassen", "neu", "keiner"] },
     bild_auftrag: { type: "STRING" },
     zeige: { type: "STRING", enum: ["keine", "tone_of_voice", "bildstil", "regeln"] },
+    visual_suche: { type: "STRING" },
     regel: { type: "STRING", enum: ["keine", "thema", "fakten", "personen", "vertraulichkeit", "stimme", "format", "visual", "sicherheit"] },
   },
-  required: ["gedanken", "status", "antwort", "caption", "bild_modus", "bild_auftrag", "zeige", "regel"],
+  required: ["gedanken", "status", "antwort", "caption", "bild_modus", "bild_auftrag", "zeige", "visual_suche", "regel"],
 };
 
 export type KiKontext = {
@@ -109,6 +110,8 @@ export type KiKontext = {
   bildAuftrag: string;
   bildStil: string;
   bildVorhanden: boolean;
+  /** Vom Nutzer gewaehltes frueheres Visual, das als Referenzbild mitgeht. */
+  referenzAuftrag?: string;
   verlauf: KiNachricht[];
   nachricht: string;
   /** Fakten ueber Editor, Modelle und Kosten, fuer offene Antworten. */
@@ -129,6 +132,8 @@ export function kiChatPrompt(k: KiKontext): { system: string; prompt: string } {
       : [
         "Bei einer Änderung des Bildes: status vorschlag, caption leer, bild_auftrag = vollständiger neuer Bildauftrag in der Form der Zeilen 'Beitrag oder Thema:', 'Kernaussage:', 'Relevante Marken und Produkte:', 'Konkrete Motividee:' und 'Zusätzlich erlaubte Wörter im Bild: keine'.",
         `bild_modus: anpassen, wenn das vorhandene Bild nur verändert werden soll (Farbe, Detail, ein Element dazu oder weg); neu, wenn eine andere Bildidee gewünscht ist${k.bildVorhanden ? "" : ". Es gibt noch kein Bild, also immer neu"}.`,
+        "ANDERE VISUALS: Bezieht sich der Nutzer auf ein anderes, früheres Visual (\"wie beim JYSK-Visual\", \"der Pfeil aus dem letzten Bild\") und ist noch kein REFERENZ-VISUAL gewählt, setze visual_suche auf zwei bis fünf Suchwörter (Marke, Motiv, Element), status rueckfrage, bild_auftrag leer; antwort sagt in einem Satz, dass er das gemeinte Visual unten anklicken soll. Sonst visual_suche leer.",
+        "Ist ein REFERENZ-VISUAL gewählt, geht es als Referenzbild mit. Schreib den Bildauftrag so, dass er das gewünschte Element ausdrücklich aus dem Referenzbild übernimmt (\"Pfeil wie im Referenzbild: Form, Farbe, Strichstärke\") und sonst nichts daraus; bild_modus anpassen, wenn ein Bild vorhanden ist.",
         "Die Motividee bleibt eine plakative Kampagnenidee mit einem dominanten Blickfang, sofort verständlich, mit erkennbarem Markenprodukt, wenn das Signal eine Marke hergibt.",
       ].join(" "),
     "ÄNDERN NUR AUF AUFTRAG: Ändere Caption oder Visual nur, wenn der Nutzer ausdrücklich eine Änderung verlangt (ändern, kürzen, ersetzen, hinzufügen, mehr davon im Bild). Fragen, Bitten um Erklärung, Kontext, Hintergrund, Quellen oder Details aus dem Artikel beantwortest du in antwort mit Inhalt aus ARTIKEL und SIGNAL, ohne etwas zu ändern (status info, caption und bild_auftrag leer). Ist unklar, ob der Nutzer eine Änderung oder eine Auskunft will, frag kurz nach (status rueckfrage). Ein neues Visual kostet Geld; im Zweifel nachfragen.",
@@ -171,6 +176,7 @@ export function kiChatPrompt(k: KiKontext): { system: string; prompt: string } {
     k.systemInfo ? `SYSTEMINFO (darf offen genannt werden):\n${kurz(k.systemInfo, 1500)}\n` : "",
     `BILDSTIL: ${kurz(k.bildStil, 100) || "LinkedIn Beitrag Privat"}`,
     `AKTUELLER BILDAUFTRAG:\n${kurz(k.bildAuftrag, 1500) || "Keiner."}`,
+    k.referenzAuftrag ? `REFERENZ-VISUAL (gewählt, geht als Referenzbild mit), sein Bildauftrag:\n${kurz(k.referenzAuftrag, 1200)}` : "",
     "",
     verlauf ? `BISHERIGER CHAT:\n${verlauf}\n` : "",
     `NEUE NACHRICHT DES NUTZERS [${k.ziel}]:\n${kurz(k.nachricht, KI_NACHRICHT_MAX)}`,
@@ -180,7 +186,7 @@ export function kiChatPrompt(k: KiKontext): { system: string; prompt: string } {
 
 
 /** Antwort des Modells pruefen und kappen. */
-export function kiChatErgebnis(roh: unknown, ziel: KiZiel): { gedanken: string; status: string; antwort: string; caption: string; bild_modus: string; bild_auftrag: string; zeige: string; regel: string } {
+export function kiChatErgebnis(roh: unknown, ziel: KiZiel): { gedanken: string; status: string; antwort: string; caption: string; bild_modus: string; bild_auftrag: string; zeige: string; visual_suche: string; regel: string } {
   const r = (roh && typeof roh === "object" ? roh : {}) as Record<string, unknown>;
   const status = ["vorschlag", "rueckfrage", "abgelehnt", "info"].includes(String(r.status)) ? String(r.status) : "rueckfrage";
   // Manche Modelle packen die Caption in einen Codeblock.
@@ -191,9 +197,12 @@ export function kiChatErgebnis(roh: unknown, ziel: KiZiel): { gedanken: string; 
   const antwort = String(r.antwort || "").trim().slice(0, 1400)
     || (status === "abgelehnt" ? "Dabei kann ich nicht helfen. Ich bearbeite nur Caption und Bild dieses Beitrags." : "");
   const zeige = ["tone_of_voice", "bildstil", "regeln"].includes(String(r.zeige)) ? String(r.zeige) : "";
+  const visualSuche = ziel === "bild" ? String(r.visual_suche || "").replace(/\s+/g, " ").trim().slice(0, 120) : "";
   const regel = KI_SCHRANKEN_ANZEIGE.some((x) => x.id === r.regel) ? String(r.regel) : "";
   const gedanken = String(r.gedanken || "").trim().replace(/\s[—–]\s/g, ". ").slice(0, 1200);
-  return { gedanken, status: status === "vorschlag" && !caption && !bildAuftrag ? (zeige ? "info" : "rueckfrage") : status, antwort, caption, bild_modus: bildModus, bild_auftrag: bildAuftrag, zeige, regel };
+  const auftrag = visualSuche ? "" : bildAuftrag;
+  const st = visualSuche ? "rueckfrage" : status === "vorschlag" && !caption && !auftrag ? (zeige ? "info" : "rueckfrage") : status;
+  return { gedanken, status: st, antwort, caption, bild_modus: auftrag ? bildModus : "", bild_auftrag: auftrag, zeige, visual_suche: visualSuche, regel };
 }
 
 /** Verdichten: der lange Verlauf wird zu einer Zusammenfassung, die als erste Nachricht stehen bleibt. */

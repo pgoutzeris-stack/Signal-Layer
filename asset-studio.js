@@ -1651,6 +1651,14 @@ body.as-asset-fullscreen .review-track-popover{visibility:hidden!important; poin
 #as-overlay .as-ki-einst-text span{display:block; white-space:pre-wrap; animation:asKiZeile .4s ease both;}
 @keyframes asKiZeile{from{opacity:0; transform:translateX(-6px); filter:blur(2px);} to{opacity:1; transform:none; filter:none;}}
 #as-overlay .as-ki-karte-bilder{display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin:0 0 10px;}
+#as-overlay .as-ki-wahl{display:grid; grid-template-columns:repeat(2,1fr); gap:8px; margin:0 0 10px;}
+#as-overlay .as-ki-wahl-btn{display:flex; flex-direction:column; gap:4px; padding:6px; border:1px solid var(--line, rgba(0,0,0,.12)); border-radius:10px; background:var(--surface-2, rgba(0,0,0,.03)); text-align:left; font:inherit; font-size:12px; color:inherit; cursor:pointer;}
+#as-overlay .as-ki-wahl-btn:hover:not(:disabled){background:var(--surface-3, rgba(32,110,251,.08));}
+#as-overlay .as-ki-wahl-btn.is-gewaehlt{background:rgba(32,110,251,.12);}
+#as-overlay .as-ki-wahl-btn:disabled:not(.is-gewaehlt){opacity:.45; cursor:default;}
+#as-overlay .as-ki-wahl-btn img,#as-overlay .as-ki-wahl-leer{width:100%; aspect-ratio:1; object-fit:cover; border-radius:6px; background:rgba(0,0,0,.06);}
+#as-overlay .as-ki-wahl-btn small{opacity:.65;}
+#as-overlay .as-ki-wahl-btn span{display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;}
 #as-overlay .as-ki-karte-bilder img{width:100%; aspect-ratio:1; object-fit:cover; border-radius:8px; animation:asKiBild .5s cubic-bezier(.2,.8,.2,1) both;}
 @keyframes asKiBild{from{opacity:0; transform:scale(.9);} to{opacity:1; transform:none;}}
 #as-overlay .as-ki-einst.is-alt span, #as-overlay .as-ki-einst.is-alt img{animation:none;}
@@ -2284,7 +2292,7 @@ import {
 // Nur noch für die beiden festen Porträts. Der Referenzinhalt selbst wandert
 // nie in ein erzeugtes Memo.
 import { MEMO_EXAMPLE } from "./memo-example.js?v=20261013-5";
-import { assetEtaLabel, assetEtaProgressPct, assetEtaRemainingMs, assetEtaStagesFromLog } from "./asset-eta.mjs?v=20261202-7";
+import { assetEtaLabel, assetEtaProgressPct, assetEtaRemainingMs, assetEtaStagesFromLog } from "./asset-eta.mjs?v=20261207-1";
 import { fehlerKlartext } from "./fehler-klartext.mjs?v=20261125-1";
 
 /* ─────────────────────────  Einstieg  ───────────────────────── */
@@ -5639,6 +5647,7 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
       const res = await api("privat_bild", {
         asset_id: state.assetId, post_text: state.postText || "",
         ...(optionen.auftrag ? { chat_auftrag: optionen.auftrag } : {}),
+        ...(optionen.referenz_id ? { referenz_id: optionen.referenz_id } : {}),
         // Vorlage klein halten: das Gateway nimmt nur rund 512 KB je Anfrage.
         ...(optionen.anpassen && privatBildSrc() ? { bild_basis: await alsJpegUnter(privatBildSrc(), 330000) } : {}),
       });
@@ -5830,7 +5839,18 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
       return `<div class="as-ki-msg as-ki-msg--ki${alt}"><span class="as-ki-ava"><i class="fa-solid fa-wand-magic-sparkles"></i></span>
         <div class="as-ki-blase">${gedanke}${antwort}<div class="as-ki-aenderung"><i class="fa-solid fa-image"></i>${n.bild_modus === "anpassen" ? "Visual angepasst" : "Neues Visual"}${n.version ? ` · Version ${n.version}` : ""}</div></div></div>`;
     }
-    if (n.karte) {
+    if (n.karte?.art === "visual_auswahl") {
+      const kt = n.karte;
+      const datum = (d) => { const t = new Date(d); return Number.isNaN(t.getTime()) ? "" : t.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit" }); };
+      const euro = (v) => v === null || v === undefined ? "" : ` · ${Number(v).toFixed(2).replace(".", ",")} €`;
+      const knoepfe = (kt.treffer || []).map((t, j) => {
+        const src = state.ki?.visualBilder?.[t.id];
+        const bild = src ? `<img src="${attr(src)}" alt="">` : `<span class="as-ki-wahl-leer" data-ki-visual-bild="${attr(t.id)}"></span>`;
+        const kopf = String(t.auftrag || "").split("\n").find((z) => /^Beitrag oder Thema:/i.test(z))?.replace(/^Beitrag oder Thema:\s*/i, "") || t.titel || t.auftrag;
+        return `<button type="button" class="as-ki-wahl-btn${kt.gewaehlt === t.id ? " is-gewaehlt" : ""}" data-ki-visual="${attr(t.id)}" data-ki-msg="${i}" title="${attr(t.auftrag)}"${kt.gewaehlt || state.ki?.laeuft?.bild ? " disabled" : ""} style="animation-delay:${0.1 + j * 0.08}s">${bild}<span>${esc(kopf)}</span><small>${esc(datum(t.datum))}${esc(euro(t.kosten_eur))}</small></button>`;
+      }).join("");
+      extra += `<div class="as-ki-einst"><span class="as-ki-tag"><i class="fa-solid fa-images"></i>${esc(kt.titel || "")}</span><div class="as-ki-wahl">${knoepfe}</div></div>`;
+    } else if (n.karte) {
       const kt = n.karte;
       const bilder = Array.isArray(kt.bilder) && kt.bilder.length
         ? `<div class="as-ki-karte-bilder">${kt.bilder.map((src, j) => `<img src="${attr(src)}" alt="" style="animation-delay:${0.12 + j * 0.09}s">`).join("")}</div>` : "";
@@ -5992,6 +6012,7 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
       </div>
     </div>`;
     k.verlauf.forEach((n) => { n.alt = true; });
+    kiVisualVorschauLaden();
     k.chipsGezeigt = { ...(k.chipsGezeigt || {}), [k.ziel]: true };
     const liste = kiEditor.querySelector("[data-ki-verlauf]");
     if (liste) liste.scrollTop = liste.scrollHeight;
@@ -6215,19 +6236,43 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     void kiVersionSpeichern("bild", { inhalt: src, quelle, notiz, stil_id: slide.ki_bild_stil || "", meta: slide.ki_bild_meta || {} });
   }
 
-  async function kiSenden(text) {
+  /** Vorschaubilder der Visual-Auswahl einmal laden und merken. */
+  function kiVisualVorschauLaden() {
+    const k = state.ki;
+    if (!k) return;
+    k.visualBilder = k.visualBilder || {};
+    k.visualLaedt = k.visualLaedt || {};
+    kiEditor.querySelectorAll("[data-ki-visual-bild]").forEach((el) => {
+      const id = el.getAttribute("data-ki-visual-bild");
+      if (!id || k.visualLaedt[id]) return;
+      k.visualLaedt[id] = true;
+      api("visual_bild", { asset_id: id }).then(async (res) => {
+        if (!res?.src) return;
+        // Klein rechnen: der Chat zeigt nur Kacheln.
+        k.visualBilder[id] = await alsJpegUnter(res.src, 40000).catch(() => res.src);
+        kiEditor.querySelectorAll(`[data-ki-visual-bild="${CSS.escape(id)}"]`).forEach((leer) => {
+          const img = document.createElement("img");
+          img.src = k.visualBilder[id];
+          img.alt = "";
+          leer.replaceWith(img);
+        });
+      }).catch(() => {});
+    });
+  }
+
+  async function kiSenden(text, optionen = {}) {
     const k = state.ki;
     const nachricht = String(text || "").trim();
     const ziel = k?.ziel;
     if (!k?.offen || !nachricht || k.laeuft[ziel]) return;
-    k.verlauf.push({ rolle: "nutzer", ziel, text: nachricht });
+    k.verlauf.push({ rolle: "nutzer", ziel, text: optionen.anzeige || nachricht });
     k.laeuft[ziel] = true;
     const feld = kiEditor.querySelector("[data-ki-eingabe]");
     if (feld) { feld.value = ""; feld.style.height = "auto"; }
     kiEditorZeichne();
     try {
-      const res = await api("ki_chat", { asset_id: state.assetId, ziel, nachricht, modell: k.modell, caption: k.entwurf });
-      const eintrag = { rolle: "ki", ziel, gedanken: String(res?.gedanken || ""), status: res?.status || "", text: String(res?.antwort || ""), caption: res?.caption || "", bild_auftrag: res?.bild_auftrag || "", bild_modus: res?.bild_modus || "", karte: res?.karte || null, guardrail: res?.guardrail || null, regeln: Array.isArray(res?.regeln) ? res.regeln : null };
+      const res = await api("ki_chat", { asset_id: state.assetId, ziel, nachricht, modell: k.modell, caption: k.entwurf, ...(optionen.referenz_id ? { referenz_id: optionen.referenz_id } : {}) });
+      const eintrag = { rolle: "ki", ziel, gedanken: String(res?.gedanken || ""), status: res?.status || "", text: String(res?.antwort || ""), caption: res?.caption || "", bild_auftrag: res?.bild_auftrag || "", bild_modus: res?.bild_modus || "", karte: res?.karte || null, guardrail: res?.guardrail || null, regeln: Array.isArray(res?.regeln) ? res.regeln : null, referenz_id: optionen.referenz_id || "" };
       if (res?.stats) k.stats = res.stats;
       // Caption-Vorschlaege landen direkt im Editor, mit Version und Autosave.
       if (eintrag.caption) eintrag.version = kiCaptionSetzen(sterneZuFett(eintrag.caption), nachricht);
@@ -6262,7 +6307,7 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     k.erzeugtVisual = true;
     k.hinweisVisual = "";
     kiEditorZeichne();
-    await bauePrivatBild({ auftrag: n.bild_auftrag, anpassen: n.bild_modus === "anpassen", notiz: n.anfrage || "" });
+    await bauePrivatBild({ auftrag: n.bild_auftrag, anpassen: n.bild_modus === "anpassen", notiz: n.anfrage || "", referenz_id: n.referenz_id || "" });
     k.laeuft.bild = false;
     k.erzeugtVisual = false;
     n.arbeitet = false;
@@ -6307,6 +6352,18 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     if (kiFmt) { captionFormatieren(kiEditor.querySelector("[data-ki-text]"), kiFmt.getAttribute("data-ki-fmt")); return; }
     const chip = event.target.closest("[data-ki-chip]");
     if (chip) { void kiSenden(chip.getAttribute("data-ki-chip")); return; }
+    const visualWahl = event.target.closest("[data-ki-visual]");
+    if (visualWahl && !visualWahl.disabled) {
+      const n = k.verlauf[Number(visualWahl.getAttribute("data-ki-msg"))];
+      const id = visualWahl.getAttribute("data-ki-visual");
+      if (!n?.karte || !id) return;
+      n.karte.gewaehlt = id;
+      const t = (n.karte.treffer || []).find((x) => x.id === id);
+      void kiSenden(n.karte.anfrage || "Übernimm das gewünschte Element aus dem gewählten Visual.", {
+        referenz_id: id, anzeige: `Dieses Visual${t?.titel ? `: ${t.titel}` : ""}`,
+      });
+      return;
+    }
     const nochmal = event.target.closest("[data-ki-nochmal]");
     if (nochmal && !nochmal.disabled) {
       const pos = Number(nochmal.getAttribute("data-ki-nochmal"));

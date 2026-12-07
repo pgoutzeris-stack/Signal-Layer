@@ -5,6 +5,7 @@ import { assetUsageSummary } from "./asset-usage.ts";
 import { OPENAI_BILD_STANDARD, openaiBild, openaiBildKostenUsd } from "./openai-bild.ts";
 import { CAPTION_REPARATUR_SCHEMA, GEGENPRUEFUNG_SCHEMA, gegenpruefungSchwer, LINKEDIN_REGELN_LIMIT, PRUEF_MODELL, PRUEF_MODELL_NAME, SCHREIB_MODELL_NAME, buildCaptionReparaturPrompt, buildGegenpruefungPrompt, captionFingerabdruck, captionRegelnSatz, captionSlopBefunde, gegenpruefungBefunde, karteKlartext, normalizeCaptionRegeln, normalizeTonfallFramework, ohneFettung, tonfallFrameworkAnsicht, ziehSpuren, ziehTonfallKarte, type CaptionRegeln, type TonfallFramework } from "./tonfall-framework.ts";
 import { KI_CAPTION_MAX, KI_CHAT_MODELLE, KI_CHAT_SCHEMA, KI_NACHRICHT_MAX, KI_VERDICHTEN_SCHEMA, KI_SCHRANKEN_ANZEIGE, kiSchrankeAnzeige, kiChatErgebnis, kiChatModell, kiChatPrompt, kiKontextFenster, kiVerdichtenPrompt, kiVerlauf, type KiZiel } from "./ki-editor.ts";
+import { ladeVisual, sucheVisuals } from "./visual-suche.ts";
 import {
   BILDSTIL_BRIEF_MODELL, BILDSTIL_BRIEF_SCHEMA, MARKEN_CHECK_MODELL, MARKEN_CHECK_SCHEMA, markenCheckPrompt, privatBildAuftragAusBrief, privatBildBriefPrompt, BRIEF_MODI, BRIEF_STANDARD, type BriefModus,
   BILDSTIL_CI_PRUEFUNG, BILDSTIL_CI_SCHEMA, BILDSTIL_MODELL, BILDSTIL_PRUEF_MODELL, BILDSTIL_STANDARD, BILDTOOL_BASIS,
@@ -9307,6 +9308,8 @@ Deno.serve(async (req: Request) => {
             .select("title, title_de, published_at, content, cleaned_content, content_de").eq("id", kcAsset.article_id).maybeSingle(),
         ]);
         const verlauf = kiVerlauf(kcPayload.ki_chat);
+        // Vom Nutzer angeklicktes frueheres Visual: sein Auftrag geht in den Kontext.
+        const kcReferenz = ziel === "bild" && body.referenz_id ? await ladeVisual(admin, String(kcAsset.created_by || ""), String(body.referenz_id)) : null;
         const caption = String(body.caption ?? kcPayload.post_text ?? "").slice(0, KI_CAPTION_MAX + 500);
         const modell = kiChatModell(body.modell);
         // Der Editor schreibt im aktuellen Tone of Voice der Person. Die beim
@@ -9322,6 +9325,7 @@ Deno.serve(async (req: Request) => {
           caption, captionOriginal: String(kcPayload.post_text_original || ""),
           bildAuftrag: String(kcMeta.auftrag || ""), bildStil: String(kcMeta.stil || ""),
           bildVorhanden: kcSlides[0]?.variant === "KI" && Boolean(kcSlides[0]?.ki_layout),
+          referenzAuftrag: kcReferenz ? kcReferenz.auftrag || "Unbekannt." : "",
           verlauf, nachricht,
           systemInfo: (() => {
             const euro = (n: unknown) => Number.isFinite(Number(n)) && n !== null && n !== undefined ? `${Number(n).toFixed(3).replace(".", ",")} €` : "unbekannt";
@@ -9360,6 +9364,13 @@ Deno.serve(async (req: Request) => {
           const stil = waehleBildStil(stile, stilId);
           karte = stil ? { art: "bildstil", titel: stil.name, text: stil.prompt, bilder: bildVorschauUrls(stil).slice(0, 4) } : null;
         }
+        if (ergebnis.visual_suche && !kcReferenz) {
+          const { treffer, passend } = await sucheVisuals(admin, String(kcAsset.created_by || ""), kcId, ergebnis.visual_suche);
+          karte = treffer.length
+            ? { art: "visual_auswahl", titel: passend ? "Welches Visual meinst du?" : "Kein Treffer, deine neuesten Visuals", suche: ergebnis.visual_suche, anfrage: nachricht, treffer }
+            : null;
+          if (!treffer.length) ergebnis.antwort = "Ich finde keine früheren Visuals von dir. Beschreib mir das gewünschte Element, dann setze ich es um.";
+        }
         const regelnZeigen = ergebnis.zeige === "regeln";
         // Eine eingeblendete Einstellung ist nie eine Ablehnung.
         if ((karte || regelnZeigen) && ergebnis.status !== "vorschlag") ergebnis.status = "info";
@@ -9384,6 +9395,14 @@ Deno.serve(async (req: Request) => {
           await admin.schema("signal_layer").from("generated_assets").update({ payload: { ...kcPayload, ki_chat: neuerVerlauf, ki_chat_stats: stats } }).eq("id", kcId);
         }
         return corsResponse(origin, { ...ergebnis, karte, regeln: regelnZeigen ? KI_SCHRANKEN_ANZEIGE : null, guardrail: regelnZeigen ? null : kiSchrankeAnzeige(ergebnis.regel), modell, kosten_eur: kcKosten, stats });
+      }
+
+      case "visual_bild": {
+        // Vorschau und Referenz fuer den KI-Editor: nur eigene Visuals.
+        if (!auth?.userId) return errorResponse(origin, "Nicht angemeldet", 401);
+        const vb = await ladeVisual(getAdminClient(), String(auth.userId), String(body.asset_id || ""));
+        if (!vb) return errorResponse(origin, "Visual nicht gefunden", 404);
+        return corsResponse(origin, vb);
       }
 
       case "ki_chat_verdichten": {
@@ -9679,6 +9698,8 @@ Deno.serve(async (req: Request) => {
         // Aus dem KI-Editor: der Auftrag steht schon, kein Art-Director-Schritt.
         const chatAuftrag = String(body.chat_auftrag || "").trim().slice(0, 1500);
         const basisBild = typeof body.bild_basis === "string" && istPrivatBild(body.bild_basis) ? String(body.bild_basis) : "";
+        // Frueheres Visual derselben Person als Vorlage fuer ein einzelnes Element.
+        const referenzBild = body.referenz_id ? (await ladeVisual(getAdminClient(), pbNutzer, String(body.referenz_id)))?.src || "" : "";
         if (chatAuftrag) auftrag = /erlaubte Wörter im Bild/i.test(chatAuftrag) ? chatAuftrag : `${chatAuftrag}\nZusätzlich erlaubte Wörter im Bild: keine`;
         if (!chatAuftrag) {
           // Testschalter nur fuer den Betrieb: Varianten des Auftrags vergleichen.
@@ -9731,6 +9752,11 @@ Deno.serve(async (req: Request) => {
           teile.push({ inline_data: { mime_type: basisMime, data: basisDaten } });
           teile.push({ text: "BEARBEITUNG: Ändere am aktuellen Bild nur, was der BILDAUFTRAG verlangt. Motiv, Bildaufbau, Licht und alle übrigen Elemente bleiben so nah wie möglich am aktuellen Bild." });
         }
+        if (referenzBild) {
+          const [, refMime, refDaten] = referenzBild.match(/^data:([^;]+);base64,(.+)$/) || [];
+          teile.push({ text: "REFERENZBILD (früheres Visual): Übernimm daraus nur das Element, das der BILDAUFTRAG nennt, in Form, Farbe und Strichstärke. Motiv, Marken und alles Übrige daraus nicht übernehmen." });
+          teile.push({ inline_data: { mime_type: refMime, data: refDaten } });
+        }
         teile.push({ text: `BILDAUFTRAG:\n${auftrag}` });
         refs.forEach((ref, i) => { teile.push({ text: `SERIENREFERENZ ${i + 1}:` }); teile.push({ inline_data: ref }); });
         const anfrage = JSON.stringify({
@@ -9754,9 +9780,11 @@ Deno.serve(async (req: Request) => {
           if (openaiKey && Date.now() - start < 60_000) {
             const oa = await openaiBild({
               apiKey: openaiKey, modell: OPENAI_BILD_STANDARD, aspect: stil.aspect, auftrag,
-              anweisung: bildstilSystemInstruction(stil.prompt, refs.length) + (basisBild ? "\nBEARBEITUNG: Bild 1 ist das aktuelle Bild. Ändere nur, was der BILDAUFTRAG verlangt; Motiv, Bildaufbau, Licht und alles Übrige bleiben so nah wie möglich daran." : ""),
+              anweisung: bildstilSystemInstruction(stil.prompt, refs.length) + (basisBild ? "\nBEARBEITUNG: Bild 1 ist das aktuelle Bild. Ändere nur, was der BILDAUFTRAG verlangt; Motiv, Bildaufbau, Licht und alles Übrige bleiben so nah wie möglich daran." : "")
+                + (referenzBild ? "\nREFERENZBILD: Das als Referenzbild markierte frühere Visual liefert nur das Element, das der BILDAUFTRAG nennt (Form, Farbe, Strichstärke). Motiv, Marken und alles Übrige daraus nicht übernehmen." : ""),
               bilder: [
                 ...(basisBild ? [{ data: basisBild.split(",")[1] || "", mimeType: (basisBild.match(/^data:([^;]+)/) || [])[1] || "image/jpeg", label: "Aktuelles Bild, das bearbeitet wird" }] : []),
+                ...(referenzBild ? [{ data: referenzBild.split(",")[1] || "", mimeType: (referenzBild.match(/^data:([^;]+)/) || [])[1] || "image/jpeg", label: "Referenzbild: früheres Visual, nur das im Auftrag genannte Element übernehmen" }] : []),
                 ...refs.map((r, i) => ({ data: r.data, mimeType: r.mime_type, label: `Serienreferenz ${i + 1}: freigegebenes Beispiel dieser Bildserie, Qualität und Bildsprache übernehmen, keine Motive` })),
               ],
               timeoutMs: 110_000,
