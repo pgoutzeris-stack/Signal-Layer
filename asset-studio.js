@@ -1834,6 +1834,11 @@ body.as-asset-fullscreen .review-track-popover{visibility:hidden!important; poin
 #as-overlay .as-bildinfo-raster{display:grid; grid-template-columns:1fr 1fr; gap:10px;}
 #as-overlay .as-bildinfo-feld{padding:10px 12px; border-radius:10px; background:#f8fafc;}
 #as-overlay .as-bildinfo-feld b{font-size:13px; color:#0f172a; font-weight:600;}
+#as-overlay .as-bildinfo-ki{grid-column:1 / -1; position:relative; padding-right:76px;}
+#as-overlay .as-ki-kenn{position:absolute; right:12px; top:50%; transform:translateY(-50%); display:inline-flex; align-items:center; gap:5px; height:28px; padding:0 12px; border:0; border-radius:999px; background:rgba(0,22,62,.72); color:#fff; font:700 12px 'Circular Std',-apple-system,sans-serif; letter-spacing:.03em; cursor:pointer;}
+#as-overlay .as-ki-kenn span{color:#8FB6FD;}
+#as-overlay .as-ki-kenn.is-aus{background:#e2e8f0; color:#64748b; text-decoration:line-through;}
+#as-overlay .as-ki-kenn.is-aus span{color:#94a3b8;}
 #as-overlay .as-bildinfo-fuss{display:flex; flex-direction:column; gap:8px; margin-top:auto;}
 #as-overlay .as-tone-pill{margin-left:auto; align-self:flex-start; display:inline-flex; align-items:center; gap:5px;
   padding:3px 9px; border-radius:999px; font-size:11px; font-weight:700; white-space:nowrap;}
@@ -2315,7 +2320,7 @@ import {
 // Nur noch für die beiden festen Porträts. Der Referenzinhalt selbst wandert
 // nie in ein erzeugtes Memo.
 import { MEMO_EXAMPLE } from "./memo-example.js?v=20261013-5";
-import { assetEtaLabel, assetEtaProgressPct, assetEtaRemainingMs, assetEtaStagesFromLog } from "./asset-eta.mjs?v=20261207-7";
+import { assetEtaLabel, assetEtaProgressPct, assetEtaRemainingMs, assetEtaStagesFromLog } from "./asset-eta.mjs?v=20261207-8";
 import { fehlerKlartext } from "./fehler-klartext.mjs?v=20261125-1";
 
 /* ─────────────────────────  Einstieg  ───────────────────────── */
@@ -5685,6 +5690,7 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
         format: String(res.stil?.aspect || "1:1"), ci_geprueft: Boolean(res.ci?.checked), ci_ok: Boolean(res.ci?.ok),
         ci_grund: String(res.ci?.reason || ""), erstellt: new Date().toISOString(),
         kosten_eur: Number(res.kosten_eur) || 0,
+        ki_kennzeichen: res.ki_kennzeichen && typeof res.ki_kennzeichen === "object" ? res.ki_kennzeichen : null,
       };
       if (res.stats && state.ki) state.ki.stats = res.stats;
       const gespeichert = await api("save_privat_bild", { asset_id: state.assetId, index: 0, bild, stil_id: res.stil?.id || "", meta,
@@ -6682,6 +6688,9 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
       <div class="as-bildinfo-raster">
         ${zeile("Stil", m.stil || state.privatBildStil)}${zeile("Modell", m.modell)}${zeile("Format", m.format)}
         ${zeile("CI-Prüfung", ci)}${zeile("Kosten Visual", euro(m.kosten_eur))}${zeile("Erstellt", datum)}
+        <div class="as-bildinfo-feld as-bildinfo-ki"><span>AI-Kennzeichnung</span>
+          <b>${esc(kiKennzeichenText(m.ki_kennzeichen))}</b>
+          <button type="button" class="as-ki-kenn${m.ki_kennzeichen?.an ? "" : " is-aus"}" data-act="ki-kennzeichen" aria-pressed="${m.ki_kennzeichen?.an ? "true" : "false"}"${state.nurLesen ? " disabled" : ""}><span>✦</span>AI</button></div>
       </div>
       <footer class="as-bildinfo-fuss">
         <button type="button" class="as-btn as-btn--primary" data-act="ki-visual"${state.kiLaeuft ? " disabled" : ""}><i class="fa-solid fa-rotate-right"></i>Visual neu generieren</button>
@@ -6700,6 +6709,61 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
       const gespeichert = await api("save_privat_bild", { asset_id: state.assetId, index: 0, bild, stil_id: state.slides[0]?.ki_bild_stil || "", version: false });
       if (gespeichert?.html && state.slides[0]) { state.slides[0].ki_layout = String(gespeichert.html); render(); }
     } catch { /* bleibt gross, Anzeige funktioniert trotzdem */ }
+  }
+
+  function kiKennzeichenText(k) {
+    if (!k) return "Nicht geprüft";
+    const quelle = k.quelle === "Bildstil" ? "Bildstil" : k.quelle === "KI-Prüfung" ? "KI-Prüfung" : k.quelle === "manuell" ? "Von Hand" : "Ungeprüft";
+    return `${k.an ? "An" : "Aus"} · ${quelle}${k.grund && k.quelle !== "manuell" ? `: ${k.grund}` : ""}`;
+  }
+
+  /** Brennt die Kennzeichnung fuer den Download ins Bild, wie im Bildtool. */
+  async function mitKiKennzeichen(src) {
+    const bild = await ladeBild(src);
+    try { await document.fonts?.load("700 40px 'Circular Std'"); } catch { /* Ersatzschrift */ }
+    const canvas = document.createElement("canvas");
+    canvas.width = bild.naturalWidth;
+    canvas.height = bild.naturalHeight;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(bild, 0, 0);
+    const W = canvas.width, H = canvas.height;
+    const h = Math.max(20, Math.round(Math.min(W, H) * 0.042));
+    const rand = Math.round(Math.min(W, H) * 0.03);
+    const schrift = Math.round(h * 0.52);
+    ctx.font = `700 ${schrift}px 'Circular Std', -apple-system, 'Helvetica Neue', Arial, sans-serif`;
+    const stern = "\u2726", text = "AI", luecke = schrift * 0.32;
+    const bs = ctx.measureText(stern).width, bt = ctx.measureText(text).width;
+    const w = Math.round(h * 0.5 + bs + luecke + bt + h * 0.5);
+    const x = rand, y = H - rand - h;
+    ctx.fillStyle = "rgba(0, 22, 62, 0.72)";
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, w, h, h / 2); else ctx.rect(x, y, w, h);
+    ctx.fill();
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#8FB6FD";
+    ctx.fillText(stern, x + h * 0.5, y + h / 2 + 1);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(text, x + h * 0.5 + bs + luecke, y + h / 2 + 1);
+    return canvas.toDataURL("image/jpeg", 0.92);
+  }
+
+  async function schalteKiKennzeichen() {
+    const slide = state.slides[0];
+    const src = privatBildSrc();
+    if (!slide || !src || !state.assetId || state.nurLesen) return;
+    const m = { ...(slide.ki_bild_meta || {}) };
+    const vorher = m.ki_kennzeichen || {};
+    m.ki_kennzeichen = { an: !vorher.an, quelle: "manuell", grund: "" };
+    try {
+      const gespeichert = await api("save_privat_bild", { asset_id: state.assetId, index: 0, bild: src, stil_id: slide.ki_bild_stil || "", meta: m, version: false, nur_kennzeichen: true });
+      slide.ki_bild_meta = gespeichert?.meta || m;
+      if (gespeichert?.html) slide.ki_layout = String(gespeichert.html);
+      slide.html = {};
+      render();
+      oeffneBildInfo(slide);
+    } catch (err) {
+      notify?.(err && err.message ? fehlerKlartext(String(err.message)) : "Kennzeichnung nicht gespeichert.", "err");
+    }
   }
 
   function privatBildSrc() {
@@ -10054,14 +10118,15 @@ ${stages}${post}
     if (act === "post-gross") { harvest(); state.postGross = !state.postGross; render(); return; }
     if (act === "ki-editor") { schliesseBildInfo(); kiEditorOeffnen(hit.getAttribute("data-ziel"), hit.hasAttribute("data-manuell")); return; }
     if (act === "bild-info") { oeffneBildInfo(state.slides[0]); return; }
+    if (act === "ki-kennzeichen") { void schalteKiKennzeichen(); return; }
     if (act === "privat-bild-laden") {
       const src = privatBildSrc();
       if (!src) return;
-      try {
-        ladeBildHerunter(src, `linkedin-bild-${new Date().toISOString().slice(0, 10)}`);
-      } catch {
-        notify?.("Das Visual konnte nicht heruntergeladen werden.", "err");
-      }
+      const name = `linkedin-bild-${new Date().toISOString().slice(0, 10)}`;
+      const mitKennzeichen = state.slides[0]?.ki_bild_meta?.ki_kennzeichen?.an === true;
+      (mitKennzeichen ? mitKiKennzeichen(src) : Promise.resolve(src))
+        .then((fertig) => ladeBildHerunter(fertig, name))
+        .catch(() => notify?.("Das Visual konnte nicht heruntergeladen werden.", "err"));
       return;
     }
     if (act === "own") {

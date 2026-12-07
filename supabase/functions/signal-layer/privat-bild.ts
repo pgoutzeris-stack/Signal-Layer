@@ -169,10 +169,13 @@ export function bildHoehe(aspect: string): number {
 }
 
 /** Folie, die nur aus dem Bild besteht. data-ki-bild markiert sie im Studio. */
-export function privatBildLayout(bild: string, aspect: string, stilName: string): string {
+/** Sichtbare KI-Kennzeichnung (EU AI Act Art. 50), wie im Bildtool unten links. */
+export const KI_KENNZEICHEN_HTML = `<span data-ki-kennzeichen="1" style="position:absolute;left:32px;bottom:32px;height:45px;padding:0 20px;border-radius:23px;background:rgba(0,22,62,.72);color:#fff;font:700 23px 'Circular Std',-apple-system,'Helvetica Neue',Arial,sans-serif;display:flex;align-items:center;gap:7px;letter-spacing:.3px"><span style="color:#8FB6FD">\u2726</span>AI</span>`;
+
+export function privatBildLayout(bild: string, aspect: string, stilName: string, kiKennzeichen = false): string {
   const hoehe = bildHoehe(aspect);
   const alt = String(stilName || "").replace(/[<>"&]/g, "");
-  return `<div class="li li-ki-bild" data-ki-bild="1" role="img" aria-label="${alt}" style="width:1080px;height:${hoehe}px;position:relative;overflow:hidden;background:#00163e"><img src="${bild}" alt="" style="display:block;width:100%;height:100%;object-fit:cover"></div>`;
+  return `<div class="li li-ki-bild" data-ki-bild="1" role="img" aria-label="${alt}" style="width:1080px;height:${hoehe}px;position:relative;overflow:hidden;background:#00163e"><img src="${bild}" alt="" style="display:block;width:100%;height:100%;object-fit:cover">${kiKennzeichen ? KI_KENNZEICHEN_HTML : ""}</div>`;
 }
 
 export function istPrivatBild(wert: unknown): wert is string {

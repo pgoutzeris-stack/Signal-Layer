@@ -944,7 +944,7 @@ async function fruehesVisualEinsetzen(assetId: string): Promise<"fertig" | "fehl
   const folien = Array.isArray(p.slides) ? [...p.slides as Record<string, unknown>[]] : [];
   if (!folien[0]) return "fehlt";
   folien[0] = { ...folien[0], ki_basis: String(folien[0].ki_basis || folien[0].variant || "B"), variant: "KI", ki_typ: "bild",
-    ki_layout: privatBildLayout(String(frueh.inhalt), stil?.aspect || "1:1", stil?.name || ""), ki_bild_stil: stil?.id || "", ki_bild_meta: meta.bild_meta || {} };
+    ki_layout: privatBildLayout(String(frueh.inhalt), stil?.aspect || "1:1", stil?.name || "", kiKennzeichenAn(meta.bild_meta)), ki_bild_stil: stil?.id || "", ki_bild_meta: meta.bild_meta || {} };
   await admin.schema("signal_layer").from("generated_assets").update({ payload: { ...p, slides: folien,
     privat_bild: { status: "fertig", zeit: new Date().toISOString() },
     version_aktiv: { ...((p.version_aktiv || {}) as Record<string, string>), bild: String(frueh.id) } } }).eq("id", assetId);
@@ -2228,6 +2228,70 @@ async function getApifyKey(): Promise<string> {
 const _deepseekKeyCache: { value: string; at: number } = { value: "", at: 0 };
 
 const _perplexityKeyCache: { value: string; at: number } = { value: "", at: 0 };
+// EU AI Act Art. 50: fotorealistische KI-Bilder tragen eine sichtbare
+// Kennzeichnung. Fotografische Stile immer; sonst entscheidet ein Bildmodell.
+const KI_KENNZEICHEN_FRAGE = [
+  "Du prüfst ein KI-generiertes Bild für die Kennzeichnungspflicht nach EU AI Act. Antworte nur mit JSON.",
+  "fotorealistisch: true, wenn ein Betrachter das Bild für ein echtes Foto halten könnte (Fotografie, Produktfoto, Porträt, realistische Szene, auch mit Text oder Logo).",
+  "false bei klar erkennbarer Illustration, Grafik, Icon, Comic, 3D-Render im Spielzeugstil, Diagramm oder Malerei.",
+  "grund: ein kurzer deutscher Satz.",
+].join("\n");
+function stilWirktFotorealistisch(stil: { name?: string; prompt?: string } | null | undefined): boolean {
+  return /photo|foto|dslr|realist|kamera|camera|objektiv|\blens\b|portr[aä]t/i.test(`${stil?.name || ""} ${stil?.prompt || ""}`);
+}
+function kiKennzeichenAn(meta: unknown): boolean {
+  return ((meta || {}) as Record<string, any>)?.ki_kennzeichen?.an === true;
+}
+async function pruefeKiKennzeichen(
+  stil: { name?: string; prompt?: string } | null | undefined, bild: string, geminiKey: string, assetId: string,
+): Promise<{ an: boolean; quelle: string; grund: string; kosten: number }> {
+  if (stilWirktFotorealistisch(stil)) return { an: true, quelle: "Bildstil", grund: `Stil ${stil?.name || ""} ist fotografisch`, kosten: 0 };
+  const [, mime, daten] = bild.match(/^data:([^;]+);base64,(.+)$/) || [];
+  if (!daten) return { an: false, quelle: "ungeprüft", grund: "Bild unlesbar", kosten: 0 };
+  let kosten = 0;
+  let urteil: Record<string, unknown> | null = null;
+  if (geminiKey) {
+    const res = await fetchMitLimit(`https://generativelanguage.googleapis.com/v1beta/models/${BILDSTIL_PRUEF_MODELL}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: KI_KENNZEICHEN_FRAGE }, { inline_data: { mime_type: mime, data: daten } }] }],
+        generationConfig: { temperature: 0, responseMimeType: "application/json",
+          responseSchema: { type: "OBJECT", properties: { fotorealistisch: { type: "BOOLEAN" }, grund: { type: "STRING" } }, required: ["fotorealistisch", "grund"] } },
+      }),
+    }, 30_000).catch(() => null);
+    const j = res?.ok ? await res.json().catch(() => null) : null;
+    try { urteil = JSON.parse(String(j?.candidates?.[0]?.content?.parts?.[0]?.text ?? "")); } catch { urteil = null; }
+    if (urteil && typeof urteil.fotorealistisch !== "boolean") urteil = null;
+    const m = j?.usageMetadata || {};
+    kosten += await recordStandaloneAiUsage("asset_ki_kennzeichen", BILDSTIL_PRUEF_MODELL, urteil ? "success" : "error", {
+      input: Number(m.promptTokenCount || 0), cachedInput: 0, output: Number(m.candidatesTokenCount || 0),
+      thinking: Number(m.thoughtsTokenCount || 0), total: Number(m.totalTokenCount || 0), assetId,
+    }, 0, res && !res.ok ? `http_${res.status}` : undefined);
+  }
+  if (!urteil) {
+    const pplxKey = await getPerplexityKey().catch(() => "");
+    if (pplxKey) {
+      const antwort = await fetchMitLimit(PERPLEXITY_RESPONSES_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${pplxKey}` },
+        body: JSON.stringify({ model: "openai/gpt-5.4", max_output_tokens: 300, input: [{ role: "user", content: [
+          { type: "input_text", text: `${KI_KENNZEICHEN_FRAGE}\n\nAntworte nur mit JSON: {"fotorealistisch": boolean, "grund": string}` },
+          { type: "input_image", image_url: bild },
+        ] }] }),
+      }, 40_000).catch(() => null);
+      const rohText = antwort ? await antwort.text().catch(() => "") : "";
+      const gelesen = parsePerplexityAntwort(rohText);
+      try { urteil = antwort?.ok ? JSON.parse(gelesen.content.replace(/^[^{]*/, "").replace(/[^}]*$/, "")) : null; } catch { urteil = null; }
+      if (urteil && typeof urteil.fotorealistisch !== "boolean") urteil = null;
+      kosten += await recordStandaloneAiUsage("asset_ki_kennzeichen", "openai/gpt-5.4", urteil ? "success" : "error", { ...gelesen.usage, assetId },
+        0, antwort?.ok ? undefined : `http_${antwort?.status || 0}`, gelesen.costUsd > 0 ? { usd: gelesen.costUsd, toolUsd: 0 } : undefined);
+    }
+  }
+  if (!urteil) return { an: false, quelle: "ungeprüft", grund: "Prüfung nicht erreichbar", kosten };
+  return { an: urteil.fotorealistisch === true, quelle: "KI-Prüfung", grund: String(urteil.grund || "").slice(0, 200), kosten };
+}
+
 async function getPerplexityKey(): Promise<string> {
   const now = Date.now();
   if (_perplexityKeyCache.value && now - _perplexityKeyCache.at < KEY_CACHE_TTL) return _perplexityKeyCache.value;
@@ -9663,7 +9727,7 @@ async function haupt(req: Request): Promise<Response> {
           if (vl.art === "caption") return corsResponse(origin, { art: "caption", id: vl.id, inhalt: vl.inhalt });
           const { stile: vs } = await bildStile();
           const st = waehleBildStil(vs, String(vm.stil_id || ""));
-          return corsResponse(origin, { art: "bild", id: vl.id, html: privatBildLayout(String(vl.inhalt), st?.aspect || "1:1", st?.name || ""), meta: vm.bild_meta || {}, stil_id: st?.id || "" });
+          return corsResponse(origin, { art: "bild", id: vl.id, html: privatBildLayout(String(vl.inhalt), st?.aspect || "1:1", st?.name || "", kiKennzeichenAn(vm.bild_meta)), meta: vm.bild_meta || {}, stil_id: st?.id || "" });
         }
         // version_laden: Stand anwenden, alle anderen Staende bleiben erhalten.
         const { data: version } = await tabelle().select("id, art, inhalt, meta").eq("id", String(body.version_id || "")).eq("asset_id", vId).maybeSingle();
@@ -9675,7 +9739,7 @@ async function haupt(req: Request): Promise<Response> {
         const vMeta = (version.meta || {}) as Record<string, unknown>;
         const { stile } = await bildStile();
         const vStil = waehleBildStil(stile, String(vMeta.stil_id || ""));
-        const html = privatBildLayout(String(version.inhalt), vStil?.aspect || "1:1", vStil?.name || "");
+        const html = privatBildLayout(String(version.inhalt), vStil?.aspect || "1:1", vStil?.name || "", kiKennzeichenAn(vMeta.bild_meta));
         const { data: frisch } = await admin.schema("signal_layer").from("generated_assets").select("payload").eq("id", vId).maybeSingle();
         const fp = (frisch?.payload || {}) as Record<string, unknown>;
         const folien = Array.isArray(fp.slides) ? [...fp.slides as Record<string, unknown>[]] : [];
@@ -10064,13 +10128,16 @@ async function haupt(req: Request): Promise<Response> {
           const gruende = [openaiGrund, googleGrund].filter(Boolean).join(", ");
           return errorResponse(origin, `Kein Visual möglich: ${gruende || "unbekannter Fehler"}.`, 502);
         }
+        const kiKenn = await pruefeKiKennzeichen(stil, pbBild, geminiKey, pbAssetId);
+        bildKostenEur += kiKenn.kosten;
+        const kiKennzeichen = { an: kiKenn.an, quelle: kiKenn.quelle, grund: kiKenn.grund };
         // Frueh gestartet (parallel zum Text): als Stand ablegen, eingesetzt wird nach dem Text.
         if (isScheduled && body.frueh === true) {
           await getAdminClient().schema("signal_layer").from("asset_versionen").insert({
             asset_id: pbAssetId, art: "bild", inhalt: pbBild, quelle: "generiert", notiz: "frueh", erstellt_von: pbAsset.created_by,
             meta: { stil_id: stil.id, bild_meta: { stil: stil.name, auftrag, modell: pbModell || "Nano Banana 2", format: stil.aspect,
               ci_geprueft: ci.checked === true, ci_ok: ci.ok === true, ci_grund: String(ci.reason || ""), erstellt: new Date().toISOString(),
-              kosten_eur: Math.round(bildKostenEur * 10000) / 10000 } },
+              kosten_eur: Math.round(bildKostenEur * 10000) / 10000, ki_kennzeichen: kiKennzeichen } },
           });
           return corsResponse(origin, { frueh: true });
         }
@@ -10079,9 +10146,10 @@ async function haupt(req: Request): Promise<Response> {
         if (isScheduled && body.speichern === true && pbSlides[0] && !stil.rootsLogo) {
           const neueFolien = [...pbSlides];
           neueFolien[0] = { ...pbSlides[0], ki_basis: String(pbSlides[0].ki_basis || pbSlides[0].variant || "B"), variant: "KI",
-            ki_layout: privatBildLayout(pbBild, stil.aspect, stil.name), ki_typ: "bild", ki_bild_stil: stil.id,
+            ki_layout: privatBildLayout(pbBild, stil.aspect, stil.name, kiKennzeichen.an), ki_typ: "bild", ki_bild_stil: stil.id,
             ki_bild_meta: { stil: stil.name, auftrag, modell: pbModell || "Nano Banana 2", format: stil.aspect, ci_geprueft: ci.checked === true,
-              ci_ok: ci.ok === true, ci_grund: String(ci.reason || ""), erstellt: new Date().toISOString(), kosten_eur: Math.round(bildKostenEur * 10000) / 10000 } };
+              ci_ok: ci.ok === true, ci_grund: String(ci.reason || ""), erstellt: new Date().toISOString(), kosten_eur: Math.round(bildKostenEur * 10000) / 10000,
+              ki_kennzeichen: kiKennzeichen } };
           const { error: nachFehler } = await getAdminClient().schema("signal_layer").from("generated_assets")
             .update({ payload: { ...pbPayload, slides: neueFolien }, updated_at: new Date().toISOString() }).eq("id", pbAssetId);
           if (nachFehler) return errorResponse(origin, nachFehler.message, 500);
@@ -10103,6 +10171,7 @@ async function haupt(req: Request): Promise<Response> {
           stil: { id: stil.id, name: stil.name, aspect: stil.aspect, roots_logo: stil.rootsLogo },
           logo: stil.rootsLogo ? logo : "",
           ci,
+          ki_kennzeichen: kiKennzeichen,
           auftrag,
           kosten_eur: Math.round(bildKostenEur * 10000) / 10000,
         });
@@ -10124,7 +10193,6 @@ async function haupt(req: Request): Promise<Response> {
         if (!spSlide) return errorResponse(origin, "Folie nicht gefunden", 404);
         const { stile } = await bildStile();
         const spStil = waehleBildStil(stile, String(body.stil_id || ""));
-        const html = privatBildLayout(String(body.bild), spStil?.aspect || "1:1", spStil?.name || "");
         // Angaben fuer die Seitenleiste im Studio: Stil, Bildauftrag, Pruefung.
         const roh = (body.meta && typeof body.meta === "object" ? body.meta : {}) as Record<string, unknown>;
         const text = (wert: unknown, max: number) => String(wert ?? "").slice(0, max);
@@ -10134,7 +10202,13 @@ async function haupt(req: Request): Promise<Response> {
           format: text(roh.format, 10), ci_geprueft: roh.ci_geprueft === true, ci_ok: roh.ci_ok === true,
           ci_grund: text(roh.ci_grund, 300), erstellt: text(roh.erstellt, 40),
           kosten_eur: Number.isFinite(Number(roh.kosten_eur)) ? Math.max(0, Math.min(5, Number(roh.kosten_eur))) : null,
+          ki_kennzeichen: roh.ki_kennzeichen && typeof roh.ki_kennzeichen === "object" ? {
+            an: (roh.ki_kennzeichen as Record<string, unknown>).an === true,
+            quelle: text((roh.ki_kennzeichen as Record<string, unknown>).quelle, 40),
+            grund: text((roh.ki_kennzeichen as Record<string, unknown>).grund, 200),
+          } : (vorher.ki_kennzeichen || null),
         } : vorher;
+        const html = privatBildLayout(String(body.bild), spStil?.aspect || "1:1", spStil?.name || "", kiKennzeichenAn(spMeta));
         spSlides[spIndex] = { ...spSlide, ki_basis: String(spSlide.ki_basis || spSlide.variant || "B"), variant: "KI", ki_layout: html, ki_typ: "bild", ki_bild_stil: spStil?.id || "", ki_bild_meta: spMeta };
         const { error: spSpeicherFehler } = await getAdminClient().schema("signal_layer").from("generated_assets")
           .update({ payload: { ...spPayload, slides: spSlides }, updated_at: new Date().toISOString() }).eq("id", spAssetId);
@@ -10154,6 +10228,13 @@ async function haupt(req: Request): Promise<Response> {
               await getAdminClient().schema("signal_layer").from("generated_assets").update({ payload: { ...fp, version_aktiv: { ...((fp.version_aktiv || {}) as Record<string, string>), bild: String(neu.id) } } }).eq("id", spAssetId);
             }
           }
+        }
+        // Kennzeichnung umgeschaltet: der aktive Stand merkt sich das, damit Vor/Zurueck es behaelt.
+        const aktivBild = String(((spPayload.version_aktiv || {}) as Record<string, string>).bild || "");
+        if (body.nur_kennzeichen === true && aktivBild && spIndex === 0) {
+          const tab = getAdminClient().schema("signal_layer").from("asset_versionen");
+          const { data: av } = await tab.select("meta").eq("id", aktivBild).eq("asset_id", spAssetId).maybeSingle();
+          if (av) await tab.update({ meta: { ...((av.meta || {}) as Record<string, unknown>), bild_meta: spMeta } }).eq("id", aktivBild);
         }
         return corsResponse(origin, { index: spIndex, html, variant: "KI", meta: spMeta });
       }
