@@ -5,7 +5,7 @@ import { assetUsageSummary } from "./asset-usage.ts";
 import { OPENAI_BILD_STANDARD, openaiBild, openaiBildKostenUsd } from "./openai-bild.ts";
 import { CAPTION_REPARATUR_SCHEMA, GEGENPRUEFUNG_SCHEMA, gegenpruefungSchwer, LINKEDIN_REGELN_LIMIT, PRUEF_MODELL, PRUEF_MODELL_NAME, SCHREIB_MODELL_NAME, buildCaptionReparaturPrompt, buildGegenpruefungPrompt, captionFingerabdruck, captionRegelnSatz, captionSlopBefunde, gegenpruefungBefunde, karteKlartext, normalizeCaptionRegeln, normalizeTonfallFramework, ohneFettung, tonfallFrameworkAnsicht, ziehSpuren, ziehTonfallKarte, type CaptionRegeln, type TonfallFramework } from "./tonfall-framework.ts";
 import { KI_CAPTION_MAX, KI_CHAT_MODELLE, KI_CHAT_SCHEMA, KI_NACHRICHT_MAX, KI_VERDICHTEN_SCHEMA, KI_SCHRANKEN_ANZEIGE, kiSchrankeAnzeige, kiChatErgebnis, kiChatModell, kiChatPrompt, kiKontextFenster, kiVerdichtenPrompt, kiVerlauf, type KiZiel } from "./ki-editor.ts";
-import { ladeVisual, sucheVisuals } from "./visual-suche.ts";
+import { ladeCaption, ladeVisual, sucheCaptions, sucheVisuals } from "./visual-suche.ts";
 import {
   BILDSTIL_BRIEF_MODELL, BILDSTIL_BRIEF_SCHEMA, MARKEN_CHECK_MODELL, MARKEN_CHECK_SCHEMA, markenCheckPrompt, privatBildAuftragAusBrief, privatBildBriefPrompt, BRIEF_MODI, BRIEF_STANDARD, type BriefModus,
   BILDSTIL_CI_PRUEFUNG, BILDSTIL_CI_SCHEMA, BILDSTIL_MODELL, BILDSTIL_PRUEF_MODELL, BILDSTIL_STANDARD, BILDTOOL_BASIS,
@@ -9458,6 +9458,7 @@ async function haupt(req: Request): Promise<Response> {
         const verlauf = kiVerlauf(kcPayload.ki_chat).filter((n) => !(Number.isFinite(kcBis) && n.ziel === ziel && Date.parse(n.zeit || "") > kcBis));
         // Vom Nutzer angeklicktes frueheres Visual: sein Auftrag geht in den Kontext.
         const kcReferenz = ziel === "bild" && body.referenz_id ? await ladeVisual(admin, String(kcAsset.created_by || ""), String(body.referenz_id)) : null;
+        const kcRefCaption = ziel === "caption" && body.referenz_caption_id ? await ladeCaption(admin, String(kcAsset.created_by || ""), String(body.referenz_caption_id)) : null;
         const caption = String(body.caption ?? kcPayload.post_text ?? "").slice(0, KI_CAPTION_MAX + 500);
         const modell = kiChatModell(body.modell);
         // Hochgeladene Stilreferenz: geht als Bild an das Chat-Modell, DeepSeek kann keine Bilder.
@@ -9477,6 +9478,7 @@ async function haupt(req: Request): Promise<Response> {
           bildAuftrag: String(kcMeta.auftrag || ""), bildStil: String(kcMeta.stil || ""),
           bildVorhanden: kcSlides[0]?.variant === "KI" && Boolean(kcSlides[0]?.ki_layout),
           referenzAuftrag: kcReferenz ? kcReferenz.auftrag || "Unbekannt." : "",
+          referenzCaption: kcRefCaption?.caption || "", referenzCaptionTitel: kcRefCaption?.titel || "",
           stilReferenz: Boolean(kcStilBild) || body.stil_referenz === true,
           stilReferenzSichtbar: Boolean(kcStilBild),
           verlauf, nachricht,
@@ -9525,6 +9527,13 @@ async function haupt(req: Request): Promise<Response> {
             ? { art: "visual_auswahl", titel: passend ? "Welches Visual meinst du?" : "Kein Treffer, deine neuesten Visuals", suche: ergebnis.visual_suche, anfrage: nachricht, treffer }
             : null;
           if (!treffer.length) ergebnis.antwort = "Ich finde keine früheren Visuals von dir. Beschreib mir das gewünschte Element, dann setze ich es um.";
+        }
+        if (ergebnis.caption_suche && !kcRefCaption) {
+          const { treffer, passend } = await sucheCaptions(admin, String(kcAsset.created_by || ""), kcId, ergebnis.caption_suche);
+          karte = treffer.length
+            ? { art: "caption_auswahl", titel: passend ? "Welchen Beitrag meinst du?" : "Kein Treffer, deine neuesten Beiträge", suche: ergebnis.caption_suche, anfrage: nachricht, treffer }
+            : null;
+          if (!treffer.length) ergebnis.antwort = "Ich finde keine früheren Beiträge von dir. Beschreib mir den gewünschten Ton, dann setze ich ihn um.";
         }
         const regelnZeigen = ergebnis.zeige === "regeln";
         // Eine eingeblendete Einstellung ist nie eine Ablehnung.

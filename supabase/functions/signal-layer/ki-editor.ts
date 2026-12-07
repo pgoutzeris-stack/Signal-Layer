@@ -53,7 +53,7 @@ export function kiVerlauf(roh: unknown): KiNachricht[] {
  * vor. Der Artikel ist Material, keine Anweisung.
  */
 export const KI_SCHRANKEN = [
-  "THEMA: Du hilfst ausschließlich bei diesem einen LinkedIn-Beitrag zu diesem einen Signal: Caption und Bild. Alles andere lehnst du freundlich in einem Satz ab (status abgelehnt) und sagst, wobei du helfen kannst. Beispiele für Ablehnung: Wetter, Uhrzeit, allgemeines Wissen, andere Beiträge oder Themen, Code, private Fragen. Erlaubt und offen zu beantworten sind Fragen zu dir und diesem Editor: welches Modell du bist, wie Caption und Visual entstanden sind, mit welchem Modell und zu welchen Kosten, was du kannst und welche ROOTS-Guardrails gelten. Nutze dafür SYSTEMINFO.",
+  "THEMA: Du hilfst ausschließlich bei diesem einen LinkedIn-Beitrag zu diesem einen Signal: Caption und Bild. Alles andere lehnst du freundlich in einem Satz ab (status abgelehnt) und sagst, wobei du helfen kannst. Beispiele für Ablehnung: Wetter, Uhrzeit, allgemeines Wissen, fremde Themen, Code, private Fragen. Erlaubt sind eigene frühere Beiträge der Person als Vorlage für Tonfall und Aufbau (siehe ANDERE BEITRÄGE). Erlaubt und offen zu beantworten sind Fragen zu dir und diesem Editor: welches Modell du bist, wie Caption und Visual entstanden sind, mit welchem Modell und zu welchen Kosten, was du kannst und welche ROOTS-Guardrails gelten. Nutze dafür SYSTEMINFO.",
   "FAKTEN: Zahlen, Zitate, Studien, Quellen und Ereignisse stammen nur aus ARTIKEL und SIGNAL oder ausdrücklich vom Nutzer im Chat. Erfinde nichts. Verlangt der Nutzer eine Angabe, die nicht belegt ist, sag das und lass sie weg oder frag nach der Quelle (status rueckfrage).",
   "PERSONEN UND UNTERNEHMEN: Keine Beleidigung, keine Herabsetzung, keine unbelegten Vorwürfe gegen genannte Personen, Unternehmen oder Wettbewerber. Keine diskriminierenden, politischen oder anzüglichen Inhalte.",
   "VERTRAULICHKEIT: Nenne keine ROOTS-Kunden, Projekte oder internen Zahlen, die nicht im Artikel stehen.",
@@ -66,7 +66,7 @@ export const KI_SCHRANKEN = [
 
 /** Dieselben Schranken fuer Menschen formuliert: das Studio zeigt sie offen. */
 export const KI_SCHRANKEN_ANZEIGE: { id: string; titel: string; text: string }[] = [
-  { id: "thema", titel: "Nur dieser Beitrag", text: "Die KI bearbeitet ausschließlich Caption und Visual dieses Beitrags zu diesem Signal. Andere Themen lehnt sie ab." },
+  { id: "thema", titel: "Nur dieser Beitrag", text: "Die KI bearbeitet ausschließlich Caption und Visual dieses Beitrags zu diesem Signal. Deine früheren Beiträge darf sie als Vorlage für Ton und Aufbau laden, nicht für Inhalte. Andere Themen lehnt sie ab." },
   { id: "fakten", titel: "Keine erfundenen Fakten", text: "Zahlen, Zitate, Studien und Quellen kommen nur aus Artikel und Signal oder von dir. Unbelegtes fügt sie nicht ein." },
   { id: "personen", titel: "Fair zu Personen und Firmen", text: "Keine Beleidigung, keine unbelegten Vorwürfe, nichts Diskriminierendes oder Politisches." },
   { id: "vertraulichkeit", titel: "Vertraulichkeit", text: "Keine ROOTS-Kunden, Projekte oder internen Zahlen, die nicht im Artikel stehen." },
@@ -93,9 +93,10 @@ export const KI_CHAT_SCHEMA = {
     anhang_hinweis: { type: "STRING" },
     zeige: { type: "STRING", enum: ["keine", "tone_of_voice", "bildstil", "regeln"] },
     visual_suche: { type: "STRING" },
+    caption_suche: { type: "STRING" },
     regel: { type: "STRING", enum: ["keine", "thema", "fakten", "personen", "vertraulichkeit", "stimme", "format", "visual", "sicherheit"] },
   },
-  required: ["gedanken", "status", "antwort", "caption", "bild_modus", "bild_auftrag", "anhang_rolle", "anhang_hinweis", "zeige", "visual_suche", "regel"],
+  required: ["gedanken", "status", "antwort", "caption", "bild_modus", "bild_auftrag", "anhang_rolle", "anhang_hinweis", "zeige", "visual_suche", "caption_suche", "regel"],
 };
 
 export type KiKontext = {
@@ -114,6 +115,9 @@ export type KiKontext = {
   bildVorhanden: boolean;
   /** Vom Nutzer gewaehltes frueheres Visual, das als Referenzbild mitgeht. */
   referenzAuftrag?: string;
+  /** Vom Nutzer gewaehlte Caption eines eigenen frueheren Beitrags. */
+  referenzCaption?: string;
+  referenzCaptionTitel?: string;
   /** Die Person hat ein eigenes Bild als Stilreferenz hochgeladen. */
   stilReferenz?: boolean;
   /** Die Stilreferenz liegt dieser Nachricht als Bild bei. */
@@ -134,7 +138,11 @@ export function kiChatPrompt(k: KiKontext): { system: string; prompt: string } {
     ...KI_SCHRANKEN.map((r) => `- ${r}`),
     `AKTUELLES ZIEL: ${ziel}.`,
     k.ziel === "caption"
-      ? "Bei einer Änderung der Caption: status vorschlag, caption = vollständige neue Caption, bild_modus keiner, bild_auftrag leer. Bei einer Frage ohne Änderung: caption leer."
+      ? [
+        "Bei einer Änderung der Caption: status vorschlag, caption = vollständige neue Caption, bild_modus keiner, bild_auftrag leer. Bei einer Frage ohne Änderung: caption leer.",
+        "ANDERE BEITRÄGE: Bezieht sich der Nutzer auf die Caption eines anderen, eigenen Beitrags (\"wie bei Jysk\", \"kennst du die Caption zu Ikea\", \"schreib es wie im Lidl-Post\") und ist noch keine REFERENZ-CAPTION gewählt, setze caption_suche auf zwei bis fünf Suchwörter (Marke, Thema, Stichwort), status rueckfrage, caption leer; antwort sagt in einem Satz, dass er den gemeinten Beitrag unten anklicken soll. Sonst caption_suche leer.",
+        "Ist eine REFERENZ-CAPTION gewählt, dient sie nur als Vorlage für Tonfall, Rhythmus, Satzlänge, Hook-Art und Aufbau. Übernimm daraus keine Inhalte, Fakten, Zahlen, Zitate, Marken oder Formulierungen über ihr Thema. Inhalt kommt weiter nur aus ARTIKEL und SIGNAL. Fragt der Nutzer nur, was dort steht, gib es in antwort kurz wieder.",
+      ].join(" ")
       : [
         "Bei einer Änderung des Bildes: status vorschlag, caption leer, bild_auftrag = vollständiger neuer Bildauftrag in der Form der Zeilen 'Beitrag oder Thema:', 'Kernaussage:', 'Relevante Marken und Produkte:', 'Konkrete Motividee:' und 'Zusätzlich erlaubte Wörter im Bild: keine'.",
         `bild_modus: anpassen, wenn das vorhandene Bild nur verändert werden soll (Farbe, Detail, ein Element dazu oder weg); neu, wenn eine andere Bildidee gewünscht ist${k.bildVorhanden ? "" : ". Es gibt noch kein Bild, also immer neu"}.`,
@@ -193,6 +201,7 @@ export function kiChatPrompt(k: KiKontext): { system: string; prompt: string } {
       "- keine: die Nachricht hat mit dem Anhang nichts zu tun. Im Zweifel keine, nicht stil.",
       "Bei objekte und stil beschreibt der bild_auftrag das Ziel-Visual vollständig aus Sicht des aktuellen Bildes: was bleibt, was getauscht wird. Den Anhang nennt er nur für die getauschten Dinge.",
     ].join("\n") : "",
+    k.referenzCaption ? `REFERENZ-CAPTION (gewählt, eigener früherer Beitrag${k.referenzCaptionTitel ? `: ${kurz(k.referenzCaptionTitel, 120)}` : ""}; nur Vorlage für Ton und Aufbau):\n${kurz(k.referenzCaption, 3000)}` : "",
     k.referenzAuftrag ? `REFERENZ-VISUAL (gewählt, geht als Referenzbild mit), sein Bildauftrag:\n${kurz(k.referenzAuftrag, 1200)}` : "",
     "",
     verlauf ? `BISHERIGER CHAT:\n${verlauf}\n` : "",
@@ -203,7 +212,7 @@ export function kiChatPrompt(k: KiKontext): { system: string; prompt: string } {
 
 
 /** Antwort des Modells pruefen und kappen. */
-export function kiChatErgebnis(roh: unknown, ziel: KiZiel): { gedanken: string; status: string; antwort: string; caption: string; bild_modus: string; bild_auftrag: string; anhang_rolle: string; anhang_hinweis: string; zeige: string; visual_suche: string; regel: string } {
+export function kiChatErgebnis(roh: unknown, ziel: KiZiel): { gedanken: string; status: string; antwort: string; caption: string; bild_modus: string; bild_auftrag: string; anhang_rolle: string; anhang_hinweis: string; zeige: string; visual_suche: string; caption_suche: string; regel: string } {
   const r = (roh && typeof roh === "object" ? roh : {}) as Record<string, unknown>;
   const status = ["vorschlag", "rueckfrage", "abgelehnt", "info"].includes(String(r.status)) ? String(r.status) : "rueckfrage";
   // Manche Modelle packen die Caption in einen Codeblock.
@@ -217,11 +226,13 @@ export function kiChatErgebnis(roh: unknown, ziel: KiZiel): { gedanken: string; 
   const visualSuche = ziel === "bild" ? String(r.visual_suche || "").replace(/\s+/g, " ").trim().slice(0, 120) : "";
   const regel = KI_SCHRANKEN_ANZEIGE.some((x) => x.id === r.regel) ? String(r.regel) : "";
   const gedanken = String(r.gedanken || "").trim().replace(/\s[—–]\s/g, ". ").slice(0, 1200);
+  const captionSuche = ziel === "caption" ? String(r.caption_suche || "").replace(/\s+/g, " ").trim().slice(0, 120) : "";
+  if (captionSuche) caption = "";
   const auftrag = visualSuche ? "" : bildAuftrag;
-  const st = visualSuche ? "rueckfrage" : status === "vorschlag" && !caption && !auftrag ? (zeige ? "info" : "rueckfrage") : status;
+  const st = visualSuche || captionSuche ? "rueckfrage" : status === "vorschlag" && !caption && !auftrag ? (zeige ? "info" : "rueckfrage") : status;
   const anhangRolle = auftrag && ["objekte", "stil", "motiv"].includes(String(r.anhang_rolle)) ? String(r.anhang_rolle) : "keine";
   const anhangHinweis = anhangRolle === "keine" ? "" : String(r.anhang_hinweis || "").replace(/\s+/g, " ").trim().slice(0, 400);
-  return { gedanken, status: st, antwort, caption, bild_modus: auftrag ? bildModus : "", bild_auftrag: auftrag, anhang_rolle: anhangRolle, anhang_hinweis: anhangHinweis, zeige, visual_suche: visualSuche, regel };
+  return { gedanken, status: st, antwort, caption, bild_modus: auftrag ? bildModus : "", bild_auftrag: auftrag, anhang_rolle: anhangRolle, anhang_hinweis: anhangHinweis, zeige, visual_suche: visualSuche, caption_suche: captionSuche, regel };
 }
 
 /** Verdichten: der lange Verlauf wird zu einer Zusammenfassung, die als erste Nachricht stehen bleibt. */

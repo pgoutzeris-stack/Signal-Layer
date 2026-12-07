@@ -1657,6 +1657,15 @@ body.as-asset-fullscreen .review-track-popover{visibility:hidden!important; poin
 #as-overlay .as-ki-einst-text span{display:block; white-space:pre-wrap; animation:asKiZeile .4s ease both;}
 @keyframes asKiZeile{from{opacity:0; transform:translateX(-6px); filter:blur(2px);} to{opacity:1; transform:none; filter:none;}}
 #as-overlay .as-ki-karte-bilder{display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin:0 0 10px;}
+#as-overlay .as-ki-cwahl{display:flex; flex-direction:column; gap:6px; margin:0 0 10px;}
+#as-overlay .as-ki-cwahl-btn{display:flex; flex-direction:column; gap:3px; padding:9px 11px; border:1px solid var(--line, rgba(0,0,0,.12)); border-radius:10px; background:var(--surface-2, rgba(0,0,0,.03)); text-align:left; font:inherit; font-size:12px; color:inherit; cursor:pointer; opacity:0; animation:asKiZeile .45s ease forwards;}
+#as-overlay .as-ki-cwahl-btn b{font-size:12.5px; color:#0f172a;}
+#as-overlay .as-ki-cwahl-btn span{color:#475569; line-height:1.45;}
+#as-overlay .as-ki-cwahl-btn small{color:#94a3b8;}
+#as-overlay .as-ki-cwahl-btn:hover:not(:disabled){background:var(--surface-3, rgba(32,110,251,.08));}
+#as-overlay .as-ki-cwahl-btn.is-gewaehlt{background:rgba(32,110,251,.12);}
+#as-overlay .as-ki-cwahl-btn:disabled:not(.is-gewaehlt){opacity:.55; cursor:default;}
+#as-overlay .as-ki-msg.is-alt .as-ki-cwahl-btn{opacity:1;}
 #as-overlay .as-ki-wahl{display:grid; grid-template-columns:repeat(2,1fr); gap:8px; margin:0 0 10px;}
 #as-overlay .as-ki-wahl-btn{display:flex; flex-direction:column; gap:4px; padding:6px; border:1px solid var(--line, rgba(0,0,0,.12)); border-radius:10px; background:var(--surface-2, rgba(0,0,0,.03)); text-align:left; font:inherit; font-size:12px; color:inherit; cursor:pointer;}
 #as-overlay .as-ki-wahl-btn:hover:not(:disabled){background:var(--surface-3, rgba(32,110,251,.08));}
@@ -2306,7 +2315,7 @@ import {
 // Nur noch für die beiden festen Porträts. Der Referenzinhalt selbst wandert
 // nie in ein erzeugtes Memo.
 import { MEMO_EXAMPLE } from "./memo-example.js?v=20261013-5";
-import { assetEtaLabel, assetEtaProgressPct, assetEtaRemainingMs, assetEtaStagesFromLog } from "./asset-eta.mjs?v=20261207-6";
+import { assetEtaLabel, assetEtaProgressPct, assetEtaRemainingMs, assetEtaStagesFromLog } from "./asset-eta.mjs?v=20261207-7";
 import { fehlerKlartext } from "./fehler-klartext.mjs?v=20261125-1";
 
 /* ─────────────────────────  Einstieg  ───────────────────────── */
@@ -5867,6 +5876,11 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
         return `<button type="button" class="as-ki-wahl-btn${kt.gewaehlt === t.id ? " is-gewaehlt" : ""}" data-ki-visual="${attr(t.id)}" data-ki-msg="${i}" title="${attr(t.auftrag)}"${kt.gewaehlt || state.ki?.laeuft?.bild ? " disabled" : ""} style="animation-delay:${0.1 + j * 0.08}s">${bild}<span>${esc(kopf)}</span><small>${esc(datum(t.datum))}${esc(euro(t.kosten_eur))}</small></button>`;
       }).join("");
       extra += `<div class="as-ki-einst"><span class="as-ki-tag"><i class="fa-solid fa-images"></i>${esc(kt.titel || "")}</span><div class="as-ki-wahl">${knoepfe}</div></div>`;
+    } else if (n.karte?.art === "caption_auswahl") {
+      const kt = n.karte;
+      const datum = (d) => { const t = new Date(d); return Number.isNaN(t.getTime()) ? "" : t.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit" }); };
+      const knoepfe = (kt.treffer || []).map((t, j) => `<button type="button" class="as-ki-cwahl-btn${kt.gewaehlt === t.id ? " is-gewaehlt" : ""}" data-ki-capwahl="${attr(t.id)}" data-ki-msg="${i}"${kt.gewaehlt || state.ki?.laeuft?.caption ? " disabled" : ""} style="animation-delay:${0.1 + j * 0.08}s"><b>${esc(t.titel)}</b><span>${esc(t.auszug)}${t.auszug.length >= 160 ? "…" : ""}</span><small>${esc(datum(t.datum))}</small></button>`).join("");
+      extra += `<div class="as-ki-einst"><span class="as-ki-tag"><i class="fa-solid fa-feather"></i>${esc(kt.titel || "")}</span><div class="as-ki-cwahl">${knoepfe}</div></div>`;
     } else if (n.karte) {
       const kt = n.karte;
       const bilder = Array.isArray(kt.bilder) && kt.bilder.length
@@ -6342,7 +6356,7 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     kiEditorZeichne();
     try {
       k.live = { ziel, text: "", start: Date.now() };
-      const res = await api("ki_chat", { asset_id: state.assetId, ziel, nachricht, modell: k.modell, caption: k.entwurf, ...(optionen.referenz_id ? { referenz_id: optionen.referenz_id } : {}), ...(ziel === "bild" && k.stilReferenz ? { stil_referenz: k.stilReferenz } : {}), ...(verlaufBis ? { verlauf_bis: verlaufBis } : {}) }, {
+      const res = await api("ki_chat", { asset_id: state.assetId, ziel, nachricht, modell: k.modell, caption: k.entwurf, ...(optionen.referenz_id ? { referenz_id: optionen.referenz_id } : {}), ...(optionen.referenz_caption_id ? { referenz_caption_id: optionen.referenz_caption_id } : {}), ...(ziel === "bild" && k.stilReferenz ? { stil_referenz: k.stilReferenz } : {}), ...(verlaufBis ? { verlauf_bis: verlaufBis } : {}) }, {
         onEvent: (ev) => { if (ev?.t === "gedanken" && k.live?.ziel === ziel) { k.live.text = String(ev.text || ""); kiLiveZeichne(); } },
       });
       const liveGesehen = Boolean(k.live?.text);
@@ -6431,6 +6445,18 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     const chip = event.target.closest("[data-ki-chip]");
     if (chip) { void kiSenden(chip.getAttribute("data-ki-chip")); return; }
     if (event.target.closest("[data-ki-stilref-weg]")) { k.stilReferenz = ""; kiEditorZeichne(); return; }
+    const capWahl = event.target.closest("[data-ki-capwahl]");
+    if (capWahl && !capWahl.disabled) {
+      const n = k.verlauf[Number(capWahl.getAttribute("data-ki-msg"))];
+      const id = capWahl.getAttribute("data-ki-capwahl");
+      if (!n?.karte || !id) return;
+      n.karte.gewaehlt = id;
+      const t = (n.karte.treffer || []).find((x) => x.id === id);
+      void kiSenden(n.karte.anfrage || "Übernimm Ton und Aufbau aus dem gewählten Beitrag.", {
+        referenz_caption_id: id, anzeige: `Diesen Beitrag${t?.titel ? `: ${t.titel}` : ""}`,
+      });
+      return;
+    }
     const visualWahl = event.target.closest("[data-ki-visual]");
     if (visualWahl && !visualWahl.disabled) {
       const n = k.verlauf[Number(visualWahl.getAttribute("data-ki-msg"))];
