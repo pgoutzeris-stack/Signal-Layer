@@ -9453,7 +9453,9 @@ async function haupt(req: Request): Promise<Response> {
           admin.schema("signal_layer").from("articles")
             .select("title, title_de, published_at, content, cleaned_content, content_de").eq("id", kcAsset.article_id).maybeSingle(),
         ]);
-        const verlauf = kiVerlauf(kcPayload.ki_chat);
+        // Auf einem aelteren Stand weitergeschrieben: spaeterer Chat dieses Bereichs faellt weg.
+        const kcBis = Date.parse(String(body.verlauf_bis || ""));
+        const verlauf = kiVerlauf(kcPayload.ki_chat).filter((n) => !(Number.isFinite(kcBis) && n.ziel === ziel && Date.parse(n.zeit || "") > kcBis));
         // Vom Nutzer angeklicktes frueheres Visual: sein Auftrag geht in den Kontext.
         const kcReferenz = ziel === "bild" && body.referenz_id ? await ladeVisual(admin, String(kcAsset.created_by || ""), String(body.referenz_id)) : null;
         const caption = String(body.caption ?? kcPayload.post_text ?? "").slice(0, KI_CAPTION_MAX + 500);
@@ -9547,7 +9549,7 @@ async function haupt(req: Request): Promise<Response> {
         if (!(isScheduled && body.probe === true)) {
           await admin.schema("signal_layer").from("generated_assets").update({ payload: { ...kcPayload, ki_chat: neuerVerlauf, ki_chat_stats: stats } }).eq("id", kcId);
         }
-        return corsResponse(origin, { ...ergebnis, karte, regeln: regelnZeigen ? KI_SCHRANKEN_ANZEIGE : null, guardrail: regelnZeigen ? null : kiSchrankeAnzeige(ergebnis.regel), modell, kosten_eur: kcKosten, stats });
+        return corsResponse(origin, { ...ergebnis, zeit: jetzt, karte, regeln: regelnZeigen ? KI_SCHRANKEN_ANZEIGE : null, guardrail: regelnZeigen ? null : kiSchrankeAnzeige(ergebnis.regel), modell, kosten_eur: kcKosten, stats });
       }
 
       case "visual_bild": {
