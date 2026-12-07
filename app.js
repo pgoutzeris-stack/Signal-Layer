@@ -8,16 +8,16 @@ import { deriveSimpleHeaderState, simpleProgressCounts, simpleRunErrorPresentati
 import { advancedVersionLabel, simpleVersionDateLabel } from "./simple-view-state.mjs?v=20261013-5";
 import { ROOTS_PARENT_ORIGINS, externalUrlFromValue, hasExternalSource, parentOriginCandidates } from "./external-links.mjs?v=20261201-domain";
 import { paywallPillHtml } from "./paywall-pill.mjs?v=20260930-1";
-import { activateSimpleMode, deactivateSimpleMode, initSimpleMode, renderSimpleSettings, showSimpleView } from "./simple-mode.js?v=20261207-2";
+import { activateSimpleMode, deactivateSimpleMode, initSimpleMode, renderSimpleSettings, showSimpleView } from "./simple-mode.js?v=20261207-3";
 import { articleDisplayTitle, articleOriginalTitle } from "./article-title.mjs?v=20260930-1";
 // Das Asset-Studio legt sich als eigenes Overlay über das Artikel-Popup und
 // bekommt alles Nötige übergeben, damit es keine App-Interna anfassen muss.
-import { openAssetStudio, closeAssetStudio, laufendeEntwuerfeWiederherstellen } from "./asset-studio.js?v=20261207-2";
-import { fehlerKlartext } from "./fehler-klartext.mjs?v=20261207-2";
-import { openManualSignal } from "./manual-signal.js?v=20261207-2";
-import { initPerformanceDashboard } from "./dashboard-insights.js?v=20261207-2";
+import { openAssetStudio, closeAssetStudio, laufendeEntwuerfeWiederherstellen } from "./asset-studio.js?v=20261207-3";
+import { fehlerKlartext } from "./fehler-klartext.mjs?v=20261207-3";
+import { openManualSignal } from "./manual-signal.js?v=20261207-3";
+import { initPerformanceDashboard } from "./dashboard-insights.js?v=20261207-3";
 import { paintArticleAuthors, paintAssetAuthors } from "./asset-authors.mjs?v=20260830-1705";
-import { beiSignalFilter, initContentListe, signalPasst, zeigeContent } from "./content-liste.mjs?v=20261207-2";
+import { beiSignalFilter, initContentListe, signalPasst, zeigeContent } from "./content-liste.mjs?v=20261207-3";
 
 let sb = null;
 let sources = [];
@@ -292,9 +292,10 @@ function bindEvidenceHover() {
   });
 }
 
-async function callApi(action, payload = {}) {
+async function callApi(action, payload = {}, optionen = {}) {
   const { data: { session } } = await sb.auth.getSession();
   if (!session?.access_token) throw new Error("Nicht angemeldet");
+  const stromWunsch = typeof optionen.onEvent === "function";
   let res;
   try {
     res = await fetch(SIGNAL_LAYER_API_URL, {
@@ -303,7 +304,7 @@ async function callApi(action, payload = {}) {
         "Content-Type": "application/json",
         Authorization: `Bearer ${session.access_token}`,
       },
-      body: JSON.stringify({ action, ...payload }),
+      body: JSON.stringify({ action, ...payload, ...(stromWunsch ? { stream: true } : {}) }),
     });
   } catch (fehler) {
     // Safari sagt „Load failed", Chrome „Failed to fetch". Beides heisst
@@ -313,6 +314,40 @@ async function callApi(action, payload = {}) {
     netz.netz = true;
     netz.ursache = String(fehler?.message || fehler || "");
     throw netz;
+  }
+  // Strom: Zwischenstaende an onEvent, die fertige Antwort im Ereignis "ende".
+  if (stromWunsch && res.ok && /text\/event-stream/.test(res.headers.get("content-type") || "") && res.body) {
+    const leser = res.body.getReader();
+    const dekoder = new TextDecoder();
+    let puffer = "";
+    let ende = null;
+    try {
+      for (;;) {
+        const { value, done } = await leser.read();
+        if (done) break;
+        puffer += dekoder.decode(value, { stream: true });
+        let grenze;
+        while ((grenze = puffer.indexOf("\n\n")) >= 0) {
+          const block = puffer.slice(0, grenze);
+          puffer = puffer.slice(grenze + 2);
+          for (const zeile of block.split("\n")) {
+            if (!zeile.startsWith("data:")) continue;
+            let ev = null;
+            try { ev = JSON.parse(zeile.slice(5).trim()); } catch { continue; }
+            if (ev?.t === "ende") ende = ev;
+            else { try { optionen.onEvent(ev); } catch { /* Anzeige darf den Strom nicht brechen */ } }
+          }
+        }
+      }
+    } catch (fehler) {
+      const netz = new Error("Keine Verbindung zum Server: die Antwort ging unterwegs verloren.");
+      netz.netz = true;
+      netz.ursache = String(fehler?.message || fehler || "");
+      throw netz;
+    }
+    if (!ende) throw new Error("Die Antwort brach ab, bevor sie fertig war.");
+    if (Number(ende.status) >= 400) throw new Error(fehlerKlartext(ende.daten?.error || `Fehler bei ${action}`));
+    return ende.daten || {};
   }
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(fehlerKlartext(json?.error || `Fehler bei ${action}`));

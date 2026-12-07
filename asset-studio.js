@@ -1787,7 +1787,14 @@ body.as-asset-fullscreen .review-track-popover{visibility:hidden!important; poin
 #as-overlay .as-ki-gzeile{display:block; opacity:0; animation:asKiZeile .7s cubic-bezier(.2,.8,.2,1) forwards;}
 #as-overlay .as-ki-gedanke--fertig .as-ki-gzeile{opacity:1; animation:none;}
 #as-overlay .as-ki-gzeile--jetzt{color:#206efb; font-weight:600;}
-#as-overlay .as-ki-gedanke.is-aktiv .as-ki-gedanke-text{max-height:150px; overflow:hidden; -webkit-mask-image:linear-gradient(to bottom, transparent, #000 30%); mask-image:linear-gradient(to bottom, transparent, #000 30%); display:flex; flex-direction:column; justify-content:flex-end;}
+#as-overlay .as-ki-gzeile.is-da{opacity:1; animation:none;}
+#as-overlay .as-ki-gedanke-kopf{display:inline-flex; align-items:center; gap:7px; font-size:12px; font-weight:600; padding:3px 0;}
+#as-overlay .as-ki-gedanke.is-live .as-ki-gedanke-text:empty{display:none;}
+#as-overlay .as-ki-gzeile + .as-ki-gzeile{margin-top:4px;}
+#as-overlay .as-ki-gzeile--laeuft{opacity:1; animation:none; color:#64748b;}
+#as-overlay .as-ki-gzeile--laeuft:empty{display:none;}
+#as-overlay .as-ki-gzeile--laeuft::after{content:""; display:inline-block; width:6px; height:6px; margin-left:5px; border-radius:50%; background:#206efb; vertical-align:middle; animation:asKiPunkt 1.2s infinite ease-in-out;}
+#as-overlay .as-ki-gedanke.is-aktiv .as-ki-gedanke-text{font-size:13px; line-height:1.6; color:#334155;}
 #as-overlay .as-ki-gedanke--fertig{margin:0 0 8px;}
 #as-overlay .as-ki-karte--manuell{width:min(860px,100%);}
 #as-overlay .as-ki-knopf{color:#206efb;}
@@ -2298,7 +2305,7 @@ import {
 // Nur noch für die beiden festen Porträts. Der Referenzinhalt selbst wandert
 // nie in ein erzeugtes Memo.
 import { MEMO_EXAMPLE } from "./memo-example.js?v=20261013-5";
-import { assetEtaLabel, assetEtaProgressPct, assetEtaRemainingMs, assetEtaStagesFromLog } from "./asset-eta.mjs?v=20261207-2";
+import { assetEtaLabel, assetEtaProgressPct, assetEtaRemainingMs, assetEtaStagesFromLog } from "./asset-eta.mjs?v=20261207-3";
 import { fehlerKlartext } from "./fehler-klartext.mjs?v=20261125-1";
 
 /* ─────────────────────────  Einstieg  ───────────────────────── */
@@ -5837,10 +5844,11 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
       // Satz fuer Satz einblenden: Zeilen des Auftrags in einzelne Saetze zerlegen.
       const zeilen = String(n.gedanken || "").split("\n").filter((z) => z.trim())
         .flatMap((z) => z.match(/[^.!?]+[.!?]+["“”]?|[^.!?]+$/g) || [z]).map((z) => z.trim()).filter(Boolean);
-      const liste = `<div class="as-ki-gedanke-text">${zeilen.map((z, j) => `<span class="as-ki-gzeile" style="animation-delay:${(j * 1.1).toFixed(1)}s">${esc(z)}</span>`).join("")}${n.arbeitet ? '<span class="as-ki-gzeile as-ki-gzeile--jetzt" style="animation-delay:' + (zeilen.length * 1.1).toFixed(1) + 's">Visual wird erzeugt</span>' : ""}</div>`;
+      const schritt = n.liveGesehen ? 0 : 0.9;
+      const liste = `<div class="as-ki-gedanke-text">${zeilen.map((z, j) => `<span class="as-ki-gzeile${n.liveGesehen ? " is-da" : ""}" style="animation-delay:${(j * schritt).toFixed(1)}s">${esc(z)}</span>`).join("")}${n.arbeitet ? '<span class="as-ki-gzeile as-ki-gzeile--jetzt" style="animation-delay:' + (zeilen.length * schritt).toFixed(1) + 's">Visual wird erzeugt</span>' : ""}</div>`;
       if (n.arbeitet) {
         return `<div class="as-ki-msg as-ki-msg--ki"><span class="as-ki-ava as-ki-ava--denkt"><i class="fa-solid fa-wand-magic-sparkles"></i></span>
-          <div class="as-ki-blase"><details class="as-ki-gedanke is-aktiv"><summary><span class="as-ki-gedanke-titel">Denkt nach</span><i class="fa-solid fa-chevron-right as-ki-gedanke-pfeil"></i></summary>${liste}</details></div></div>`;
+          <div class="as-ki-blase"><details class="as-ki-gedanke is-aktiv" open><summary><span class="as-ki-gedanke-titel">Erstellt Visual</span><i class="fa-solid fa-chevron-right as-ki-gedanke-pfeil"></i></summary>${liste}</details></div></div>`;
       }
       const gedanke = !zeilen.length ? "" : `<details class="as-ki-gedanke as-ki-gedanke--fertig"><summary><span class="as-ki-gedanke-titel">Gedankengang${n.dauer ? ` · ${n.dauer} s` : ""}</span><i class="fa-solid fa-chevron-right as-ki-gedanke-pfeil"></i></summary>${liste}</details>`;
       const antwort = n.alt ? esc(n.text) : kiWoerter(n.text);
@@ -6011,7 +6019,7 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
       <div class="as-ki-rumpf">
         <section class="as-ki-links" data-ki-links>${kiLinksHtml()}</section>
         <section class="as-ki-chat">
-          <div class="as-ki-verlauf" data-ki-verlauf>${verlauf}${laeuft && !k.verlauf.some((n) => n.arbeitet && n.ziel === k.ziel) ? '<div class="as-ki-msg as-ki-msg--ki"><span class="as-ki-ava as-ki-ava--denkt"><i class="fa-solid fa-wand-magic-sparkles"></i></span><div class="as-ki-blase"><span class="as-ki-gedanke is-aktiv"><span class="as-ki-gedanke-titel">Denkt nach</span></span></div></div>' : ""}</div>
+          <div class="as-ki-verlauf" data-ki-verlauf>${verlauf}${laeuft && !k.verlauf.some((n) => n.arbeitet && n.ziel === k.ziel) ? `<div class="as-ki-msg as-ki-msg--ki"><span class="as-ki-ava as-ki-ava--denkt"><i class="fa-solid fa-wand-magic-sparkles"></i></span><div class="as-ki-blase"><div class="as-ki-gedanke is-aktiv is-live"><div class="as-ki-gedanke-kopf"><span class="as-ki-gedanke-titel">Denkt nach</span></div><div class="as-ki-gedanke-text" data-ki-live></div></div></div></div>` : ""}</div>
           ${k.ziel === "bild" && k.stilReferenz ? `<div class="as-ki-stilref"><img src="${attr(k.stilReferenz)}" alt=""><span>Stilreferenz</span><button type="button" data-ki-stilref-weg aria-label="Stilreferenz entfernen"><i class="fa-solid fa-xmark"></i></button></div>` : ""}
           <form class="as-ki-eingabe" data-ki-form>
             ${k.ziel === "bild" ? `<label class="as-ki-anhang" title="Stilreferenz hochladen" aria-label="Stilreferenz hochladen"><i class="fa-solid fa-paperclip"></i><input type="file" accept="image/jpeg,image/png,image/webp" data-ki-stilref hidden></label>` : ""}
@@ -6024,6 +6032,7 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     k.verlauf.forEach((n) => { n.alt = true; });
     kiVisualVorschauLaden();
     k.chipsGezeigt = { ...(k.chipsGezeigt || {}), [k.ziel]: true };
+    if (k.live) kiLiveZeichne(true);
     const liste = kiEditor.querySelector("[data-ki-verlauf]");
     if (liste) liste.scrollTop = liste.scrollHeight;
     if (auswahl) {
@@ -6270,6 +6279,30 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     });
   }
 
+  /** Gedanken live: fertige Saetze blenden einzeln ein, der laufende Satz waechst mit. */
+  function kiLiveZeichne(neuAufgebaut = false) {
+    const k = state.ki;
+    const ziel = kiEditor.querySelector("[data-ki-live]");
+    if (!k?.live || !ziel) return;
+    const text = k.live.text;
+    const saetze = text.match(/[^.!?\n]+[.!?]+["“”]?\s*|[^.!?\n]+\n|\n/g) || [];
+    const fertig = saetze.join("").length;
+    const offen = text.slice(fertig);
+    const da = ziel.querySelectorAll(".as-ki-gzeile:not(.as-ki-gzeile--laeuft)").length;
+    saetze.map((z) => z.trim()).filter(Boolean).slice(da).forEach((z) => {
+      const el = document.createElement("span");
+      el.className = neuAufgebaut ? "as-ki-gzeile is-da" : "as-ki-gzeile";
+      el.textContent = z;
+      ziel.insertBefore(el, ziel.querySelector(".as-ki-gzeile--laeuft"));
+    });
+    let lauf = ziel.querySelector(".as-ki-gzeile--laeuft");
+    if (!lauf) { lauf = document.createElement("span"); lauf.className = "as-ki-gzeile as-ki-gzeile--laeuft"; ziel.appendChild(lauf); }
+    lauf.textContent = offen.trim();
+    ziel.scrollTop = ziel.scrollHeight;
+    const liste = kiEditor.querySelector("[data-ki-verlauf]");
+    if (liste && liste.scrollHeight - liste.scrollTop - liste.clientHeight < 160) liste.scrollTop = liste.scrollHeight;
+  }
+
   async function kiSenden(text, optionen = {}) {
     const k = state.ki;
     const nachricht = String(text || "").trim();
@@ -6281,8 +6314,14 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     if (feld) { feld.value = ""; feld.style.height = "auto"; }
     kiEditorZeichne();
     try {
-      const res = await api("ki_chat", { asset_id: state.assetId, ziel, nachricht, modell: k.modell, caption: k.entwurf, ...(optionen.referenz_id ? { referenz_id: optionen.referenz_id } : {}), ...(ziel === "bild" && k.stilReferenz ? { stil_referenz: k.stilReferenz } : {}) });
-      const eintrag = { rolle: "ki", ziel, gedanken: String(res?.gedanken || ""), status: res?.status || "", text: String(res?.antwort || ""), caption: res?.caption || "", bild_auftrag: res?.bild_auftrag || "", bild_modus: res?.bild_modus || "", karte: res?.karte || null, guardrail: res?.guardrail || null, regeln: Array.isArray(res?.regeln) ? res.regeln : null, referenz_id: optionen.referenz_id || "" };
+      k.live = { ziel, text: "", start: Date.now() };
+      const res = await api("ki_chat", { asset_id: state.assetId, ziel, nachricht, modell: k.modell, caption: k.entwurf, ...(optionen.referenz_id ? { referenz_id: optionen.referenz_id } : {}), ...(ziel === "bild" && k.stilReferenz ? { stil_referenz: k.stilReferenz } : {}) }, {
+        onEvent: (ev) => { if (ev?.t === "gedanken" && k.live?.ziel === ziel) { k.live.text = String(ev.text || ""); kiLiveZeichne(); } },
+      });
+      const liveGesehen = Boolean(k.live?.text);
+      const denkStart = k.live?.start || Date.now();
+      k.live = null;
+      const eintrag = { rolle: "ki", ziel, liveGesehen, denkStart, gedanken: String(res?.gedanken || ""), status: res?.status || "", text: String(res?.antwort || ""), caption: res?.caption || "", bild_auftrag: res?.bild_auftrag || "", bild_modus: res?.bild_modus || "", karte: res?.karte || null, guardrail: res?.guardrail || null, regeln: Array.isArray(res?.regeln) ? res.regeln : null, referenz_id: optionen.referenz_id || "" };
       if (res?.stats) k.stats = res.stats;
       // Caption-Vorschlaege landen direkt im Editor, mit Version und Autosave.
       if (eintrag.caption) eintrag.version = kiCaptionSetzen(sterneZuFett(eintrag.caption), nachricht);
@@ -6291,13 +6330,14 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
       if (eintrag.bild_auftrag) {
         eintrag.anfrage = nachricht;
         eintrag.arbeitet = true;
-        eintrag.start = Date.now();
+        eintrag.start = denkStart;
         k.laeuft[ziel] = false;
         kiEditorZeichne();
         void kiVisualErzeugen(eintrag);
         return;
       }
     } catch (err) {
+      k.live = null;
       k.verlauf.push({ rolle: "ki", ziel, status: "fehler", anfrage: nachricht, text: err && err.message ? fehlerKlartext(String(err.message)) : "Die KI hat nicht geantwortet." });
     }
     k.laeuft[ziel] = false;

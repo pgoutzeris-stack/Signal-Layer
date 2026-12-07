@@ -4191,6 +4191,8 @@ type ModelCallOptions = {
   prompt: string;
   /** Bilder als data:-URL, gehen mit der Nutzernachricht an das Modell (Gemini, Perplexity). */
   images?: string[];
+  /** Bekommt den bisher geschriebenen Antworttext, waehrend das Modell schreibt. */
+  onText?: (bisher: string) => void | Promise<void>;
   systemText?: string;
   schema?: unknown;
   maxOutputTokens: number;
@@ -5663,6 +5665,79 @@ async function callPerplexityJson(options: ModelCallOptions): Promise<ModelCallR
   return { ok: false, text: "", status, error: lastError, usage: EMPTY_MODEL_USAGE, attempts: attemptsUsed };
 }
 
+/**
+ * Perplexity mit Strom: liefert den Text Stueck fuer Stueck an onText. Kommt
+ * nichts Lesbares, faellt der Aufruf auf den gewohnten Weg ohne Strom zurueck.
+ */
+async function callPerplexityStreaming(options: ModelCallOptions): Promise<ModelCallResult> {
+  const timeoutMs = options.timeoutMs ?? 120_000;
+  const body = JSON.stringify({ ...perplexityRequestBody(options), stream: true });
+  const headers = { "Content-Type": "application/json", Authorization: `Bearer ${options.apiKey}` };
+  try {
+    const response = await fetchMitLimit(PERPLEXITY_RESPONSES_URL, { method: "POST", headers, body }, timeoutMs);
+    if (!response.ok) {
+      const roh = await response.text();
+      if (/insufficient|invalid api key|unauthorized/i.test(roh)) {
+        return { ok: false, text: "", status: response.status, error: roh.slice(0, 1000), usage: EMPTY_MODEL_USAGE, attempts: 1 };
+      }
+      return callPerplexityJson({ ...options, onText: undefined });
+    }
+    let content = "";
+    let fertig: ReturnType<typeof parsePerplexityAntwort> | null = null;
+    let fehler = "";
+    await leseSse(response, async (data) => {
+      if (data === "[DONE]") return;
+      let ev: Record<string, unknown> = {};
+      try { ev = JSON.parse(data); } catch { return; }
+      const typ = String(ev.type || "");
+      if (typ === "response.output_text.delta" && typeof ev.delta === "string") {
+        content += ev.delta;
+        await options.onText?.(content);
+      } else if (typ === "response.completed" || typ === "response.incomplete") {
+        fertig = parsePerplexityAntwort(ev.response);
+      } else if (typ === "response.failed" || typ === "error") {
+        fehler = JSON.stringify(ev.error || (ev.response as Record<string, unknown> | undefined)?.error || ev).slice(0, 400);
+      }
+    });
+    const ende = fertig as ReturnType<typeof parsePerplexityAntwort> | null;
+    const text = (ende?.content || content).trim();
+    if (!text) {
+      if (fehler) return { ok: false, text: "", status: response.status, error: fehler, usage: ende?.usage || EMPTY_MODEL_USAGE, attempts: 1 };
+      return callPerplexityJson({ ...options, onText: undefined });
+    }
+    return { ok: true, text, status: response.status, error: "", usage: ende?.usage || EMPTY_MODEL_USAGE, attempts: 1 };
+  } catch {
+    return callPerplexityJson({ ...options, onText: undefined });
+  }
+}
+
+/** Den bisher geschriebenen Wert von "gedanken" aus halbfertigem JSON lesen. */
+function teilGedanken(json: string): string {
+  const m = /"gedanken"\s*:\s*"/.exec(json);
+  if (!m) return "";
+  let aus = "";
+  for (let i = m.index + m[0].length; i < json.length; i += 1) {
+    const z = json[i];
+    if (z === '"') break;
+    if (z !== "\\") { aus += z; continue; }
+    const n = json[i + 1];
+    if (n === undefined) break;
+    if (n === "u") {
+      const hex = json.slice(i + 2, i + 6);
+      if (hex.length < 4) break;
+      aus += String.fromCharCode(parseInt(hex, 16) || 32);
+      i += 5;
+      continue;
+    }
+    aus += n === "n" ? "\n" : n === "t" ? " " : n === "r" ? "" : n;
+    i += 1;
+  }
+  return aus;
+}
+
+/** Laufende KI-Chat-Stroeme: der innere Aufruf schreibt seine Gedanken hierhin. */
+const kiChatStroeme = new WeakMap<Request, (gedanken: string) => void>();
+
 function deepseekRequestBody(options: ModelCallOptions, stream: boolean): Record<string, unknown> {
   const wantsJson = (options.format ?? "json") === "json";
   const schemaHint = wantsJson && options.schema
@@ -5689,7 +5764,7 @@ function deepseekRequestBody(options: ModelCallOptions, stream: boolean): Record
 
 async function callJsonModelStreaming(options: ModelCallOptions): Promise<ModelCallResult> {
   const provider = modelProvider(options.model);
-  if (provider === "perplexity") return callPerplexityJson(options);
+  if (provider === "perplexity") return options.onText ? callPerplexityStreaming(options) : callPerplexityJson(options);
   const wantsJson = (options.format ?? "json") === "json";
   const attemptsAllowed = options.attempts ?? 3;
   const endpoint = provider === "deepseek"
@@ -5744,7 +5819,7 @@ async function callJsonModelStreaming(options: ModelCallOptions): Promise<ModelC
             if (!chunk || chunk.done) return;
             if (chunk.finish) abschluss = chunk.finish;
             if (chunk.reasoning) reasoning += chunk.reasoning;
-            if (chunk.content) content += chunk.content;
+            if (chunk.content) { content += chunk.content; await options.onText?.(content); }
             if (chunk.usage) {
               const cached = chunk.usage.prompt_cache_hit_tokens;
               const promptTokens = chunk.usage.prompt_tokens;
@@ -5769,6 +5844,7 @@ async function callJsonModelStreaming(options: ModelCallOptions): Promise<ModelC
           const chunk = parseGeminiSseData(data);
           if (!chunk?.text) return;
           content += chunk.text;
+          await options.onText?.(content);
           await pulse({ phase: "writing", model: options.model, chars: content.length });
         }, () => pulse({
           phase: content ? "writing" : "thinking",
@@ -5821,7 +5897,7 @@ function geminiBildTeile(bilder?: string[]): Record<string, unknown>[] {
 }
 
 async function callJsonModel(options: ModelCallOptions): Promise<ModelCallResult> {
-  if (options.onPulse) return callJsonModelStreaming(options);
+  if (options.onPulse || options.onText) return callJsonModelStreaming(options);
   const provider = modelProvider(options.model);
   if (provider === "perplexity") return callPerplexityJson(options);
   const wantsJson = (options.format ?? "json") === "json";
@@ -8550,7 +8626,7 @@ async function retryGeneratedAssetModel(assetId: string): Promise<void> {
 // ---------------------------------------------------------------------------
 // Main handler
 // ---------------------------------------------------------------------------
-Deno.serve(async (req: Request) => {
+async function haupt(req: Request): Promise<Response> {
   const origin = req.headers.get("origin");
 
   if (req.method === "OPTIONS") {
@@ -8572,6 +8648,49 @@ Deno.serve(async (req: Request) => {
     body = await req.json();
   } catch {
     return errorResponse(origin, "Invalid JSON body");
+  }
+
+  // KI-Chat mit Strom: Gedanken kommen live, die fertige Antwort als letztes
+  // Ereignis. Der innere Aufruf ist derselbe Weg wie ohne Strom.
+  if (body.action === "ki_chat" && body.stream === true) {
+    const { stream: _s, ...rest } = body;
+    const innen = new Request(req.url, { method: "POST", headers: req.headers, body: JSON.stringify(rest) });
+    const kodierer = new TextEncoder();
+    let schreiber: ReadableStreamDefaultController<Uint8Array> | null = null;
+    let offen = true;
+    const sende = (obj: unknown) => {
+      if (!offen || !schreiber) return;
+      try { schreiber.enqueue(kodierer.encode(`data: ${JSON.stringify(obj)}\n\n`)); } catch { offen = false; }
+    };
+    let zuletzt = "";
+    kiChatStroeme.set(innen, (gedanken) => {
+      if (gedanken === zuletzt) return;
+      zuletzt = gedanken;
+      sende({ t: "gedanken", text: gedanken });
+    });
+    const strom = new ReadableStream<Uint8Array>({
+      start(c) {
+        schreiber = c;
+        const puls = setInterval(() => { if (offen) try { c.enqueue(kodierer.encode(": puls\n\n")); } catch { offen = false; } }, 10_000);
+        (async () => {
+          try {
+            const antwort = await haupt(innen);
+            const daten = await antwort.json().catch(() => ({ error: "Unlesbare Antwort" }));
+            sende({ t: "ende", status: antwort.status, daten });
+          } catch (e) {
+            sende({ t: "ende", status: 500, daten: { error: e instanceof Error ? e.message : String(e) } });
+          } finally {
+            clearInterval(puls);
+            offen = false;
+            try { c.close(); } catch { /* schon zu */ }
+          }
+        })();
+      },
+      cancel() { offen = false; },
+    });
+    return new Response(strom, {
+      headers: { ...getCorsHeaders(origin), "Content-Type": "text/event-stream", "Cache-Control": "no-cache" },
+    });
   }
   const action = String(body.action || "");
 
@@ -9362,6 +9481,7 @@ Deno.serve(async (req: Request) => {
         const antwort = await callJsonModel({
           model: modell, apiKey, systemText: system, prompt, schema: KI_CHAT_SCHEMA,
           ...(kcStilBild ? { images: [kcStilBild] } : {}),
+          ...(kiChatStroeme.has(req) ? { onText: (bisher: string) => { const g = teilGedanken(bisher); if (g) kiChatStroeme.get(req)?.(g); } } : {}),
           maxOutputTokens: 4_000, temperature: 0.6, thinkingLevel: "low", reasoningEffort: "low",
           attempts: 2, timeoutMs: 90_000,
         });
@@ -9780,7 +9900,7 @@ Deno.serve(async (req: Request) => {
         }
         if (stilRefBild) {
           const [, srMime, srDaten] = stilRefBild.match(/^data:([^;]+);base64,(.+)$/) || [];
-          teile.push({ text: "STILREFERENZ (von der Person hochgeladen): Übernimm Bildsprache, Farbwelt, Licht und Machart, soweit der BILDAUFTRAG das verlangt. Motive, Marken, Logos, Personen und Schrift daraus nicht übernehmen." });
+          teile.push({ text: "STILREFERENZ (von der Person hochgeladen): Übernimm Bildsprache, Farbwelt, Licht und Machart, soweit der BILDAUFTRAG das verlangt. Nennt der BILDAUFTRAG Objekte oder Produkte aus der Stilreferenz (etwa \"die Flaschen aus der Stilreferenz\"), übernimm genau diese originalgetreu in Form, Farbe, Proportion und Etikettgestaltung. Alles andere daraus nicht übernehmen, Personen nie; Schrift nur im Rahmen der erlaubten Wörter." });
           teile.push({ inline_data: { mime_type: srMime, data: srDaten } });
         }
         teile.push({ text: `BILDAUFTRAG:\n${auftrag}` });
@@ -9807,11 +9927,11 @@ Deno.serve(async (req: Request) => {
             const oa = await openaiBild({
               apiKey: openaiKey, modell: OPENAI_BILD_STANDARD, aspect: stil.aspect, auftrag,
               anweisung: bildstilSystemInstruction(stil.prompt, refs.length) + (basisBild ? "\nBEARBEITUNG: Bild 1 ist das aktuelle Bild. Ändere nur, was der BILDAUFTRAG verlangt; Motiv, Bildaufbau, Licht und alles Übrige bleiben so nah wie möglich daran." : "")
-                + (stilRefBild ? "\nSTILREFERENZ: Das als Stilreferenz markierte Bild hat die Person hochgeladen. Übernimm Bildsprache, Farbwelt, Licht und Machart, soweit der BILDAUFTRAG das verlangt; Motive, Marken, Logos, Personen und Schrift daraus nicht." : "")
+                + (stilRefBild ? "\nSTILREFERENZ: Das als Stilreferenz markierte Bild hat die Person hochgeladen. Übernimm Bildsprache, Farbwelt, Licht und Machart, soweit der BILDAUFTRAG das verlangt. Nennt der BILDAUFTRAG Objekte oder Produkte aus der Stilreferenz, übernimm genau diese originalgetreu in Form, Farbe, Proportion und Etikettgestaltung; alles andere daraus nicht, Personen nie." : "")
                 + (referenzBild ? "\nREFERENZBILD: Das als Referenzbild markierte frühere Visual liefert nur das Element, das der BILDAUFTRAG nennt (Form, Farbe, Strichstärke). Motiv, Marken und alles Übrige daraus nicht übernehmen." : ""),
               bilder: [
                 ...(basisBild ? [{ data: basisBild.split(",")[1] || "", mimeType: (basisBild.match(/^data:([^;]+)/) || [])[1] || "image/jpeg", label: "Aktuelles Bild, das bearbeitet wird" }] : []),
-                ...(stilRefBild ? [{ data: stilRefBild.split(",")[1] || "", mimeType: (stilRefBild.match(/^data:([^;]+)/) || [])[1] || "image/jpeg", label: "Stilreferenz: hochgeladen, Bildsprache übernehmen, keine Motive" }] : []),
+                ...(stilRefBild ? [{ data: stilRefBild.split(",")[1] || "", mimeType: (stilRefBild.match(/^data:([^;]+)/) || [])[1] || "image/jpeg", label: "Stilreferenz: hochgeladen, Bildsprache übernehmen, Objekte nur wenn der Auftrag sie nennt" }] : []),
                 ...(referenzBild ? [{ data: referenzBild.split(",")[1] || "", mimeType: (referenzBild.match(/^data:([^;]+)/) || [])[1] || "image/jpeg", label: "Referenzbild: früheres Visual, nur das im Auftrag genannte Element übernehmen" }] : []),
                 ...refs.map((r, i) => ({ data: r.data, mimeType: r.mime_type, label: `Serienreferenz ${i + 1}: freigegebenes Beispiel dieser Bildserie, Qualität und Bildsprache übernehmen, keine Motive` })),
               ],
@@ -15424,4 +15544,6 @@ Deno.serve(async (req: Request) => {
   } catch (err) {
     return errorResponse(origin, `Internal error: ${err instanceof Error ? err.message : String(err)}`, 500);
   }
-});
+}
+
+Deno.serve(haupt);
