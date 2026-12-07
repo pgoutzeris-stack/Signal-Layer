@@ -6281,7 +6281,7 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     if (feld) { feld.value = ""; feld.style.height = "auto"; }
     kiEditorZeichne();
     try {
-      const res = await api("ki_chat", { asset_id: state.assetId, ziel, nachricht, modell: k.modell, caption: k.entwurf, ...(optionen.referenz_id ? { referenz_id: optionen.referenz_id } : {}), ...(ziel === "bild" && k.stilReferenz ? { stil_referenz: true } : {}) });
+      const res = await api("ki_chat", { asset_id: state.assetId, ziel, nachricht, modell: k.modell, caption: k.entwurf, ...(optionen.referenz_id ? { referenz_id: optionen.referenz_id } : {}), ...(ziel === "bild" && k.stilReferenz ? { stil_referenz: k.stilReferenz } : {}) });
       const eintrag = { rolle: "ki", ziel, gedanken: String(res?.gedanken || ""), status: res?.status || "", text: String(res?.antwort || ""), caption: res?.caption || "", bild_auftrag: res?.bild_auftrag || "", bild_modus: res?.bild_modus || "", karte: res?.karte || null, guardrail: res?.guardrail || null, regeln: Array.isArray(res?.regeln) ? res.regeln : null, referenz_id: optionen.referenz_id || "" };
       if (res?.stats) k.stats = res.stats;
       // Caption-Vorschlaege landen direkt im Editor, mit Version und Autosave.

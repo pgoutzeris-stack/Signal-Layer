@@ -4189,6 +4189,8 @@ type ModelCallOptions = {
   model: string;
   apiKey: string;
   prompt: string;
+  /** Bilder als data:-URL, gehen mit der Nutzernachricht an das Modell (Gemini, Perplexity). */
+  images?: string[];
   systemText?: string;
   schema?: unknown;
   maxOutputTokens: number;
@@ -5611,7 +5613,12 @@ function perplexityRequestBody(options: ModelCallOptions): Record<string, unknow
   return {
     model: options.model,
     ...(options.systemText ? { instructions: options.systemText } : {}),
-    input: options.prompt + schemaHint,
+    input: options.images?.length
+      ? [{ role: "user", content: [
+        { type: "input_text", text: options.prompt + schemaHint },
+        ...options.images.map((url) => ({ type: "input_image", image_url: url })),
+      ] }]
+      : options.prompt + schemaHint,
     max_output_tokens: options.maxTotalTokens
       ?? Math.min(Math.max(options.maxOutputTokens, 3_000) + 6_000, 32_000),
     reasoning: { effort },
@@ -5695,7 +5702,7 @@ async function callJsonModelStreaming(options: ModelCallOptions): Promise<ModelC
     ? JSON.stringify(deepseekRequestBody(options, true))
     : JSON.stringify({
       ...(options.systemText ? { systemInstruction: { parts: [{ text: options.systemText }] } } : {}),
-      contents: [{ role: "user", parts: [{ text: options.prompt }] }],
+      contents: [{ role: "user", parts: [{ text: options.prompt }, ...geminiBildTeile(options.images)] }],
       generationConfig: {
         ...(wantsJson ? { responseMimeType: "application/json" } : {}),
         ...(wantsJson && options.schema ? { responseSchema: options.schema } : {}),
@@ -5807,6 +5814,12 @@ async function callJsonModelStreaming(options: ModelCallOptions): Promise<ModelC
   return { ok: false, text: "", status: 0, error: lastError, usage: EMPTY_MODEL_USAGE, attempts: attemptsUsed };
 }
 
+function geminiBildTeile(bilder?: string[]): Record<string, unknown>[] {
+  return (bilder || []).map((url) => ({
+    inlineData: { mimeType: (url.match(/^data:([^;]+)/) || [])[1] || "image/jpeg", data: url.split(",")[1] || "" },
+  }));
+}
+
 async function callJsonModel(options: ModelCallOptions): Promise<ModelCallResult> {
   if (options.onPulse) return callJsonModelStreaming(options);
   const provider = modelProvider(options.model);
@@ -5824,7 +5837,7 @@ async function callJsonModel(options: ModelCallOptions): Promise<ModelCallResult
     ? JSON.stringify(deepseekRequestBody(options, false))
     : JSON.stringify({
       ...(options.systemText ? { systemInstruction: { parts: [{ text: options.systemText }] } } : {}),
-      contents: [{ role: "user", parts: [{ text: options.prompt }] }],
+      contents: [{ role: "user", parts: [{ text: options.prompt }, ...geminiBildTeile(options.images)] }],
       generationConfig: {
         ...(wantsJson ? { responseMimeType: "application/json" } : {}),
         ...(wantsJson && options.schema ? { responseSchema: options.schema } : {}),
@@ -9312,6 +9325,9 @@ Deno.serve(async (req: Request) => {
         const kcReferenz = ziel === "bild" && body.referenz_id ? await ladeVisual(admin, String(kcAsset.created_by || ""), String(body.referenz_id)) : null;
         const caption = String(body.caption ?? kcPayload.post_text ?? "").slice(0, KI_CAPTION_MAX + 500);
         const modell = kiChatModell(body.modell);
+        // Hochgeladene Stilreferenz: geht als Bild an das Chat-Modell, DeepSeek kann keine Bilder.
+        const kcStilBild = ziel === "bild" && typeof body.stil_referenz === "string" && istPrivatBild(body.stil_referenz)
+          && body.stil_referenz.length <= 200_000 && !/deepseek/i.test(modell) ? String(body.stil_referenz) : "";
         // Der Editor schreibt im aktuellen Tone of Voice der Person. Die beim
         // Erzeugen eingefrorene Fassung gilt nur, wenn keiner mehr hinterlegt ist.
         const kcEinst = kcAsset.created_by ? await assetTonEinstellungen(String(kcAsset.created_by)).catch(() => null) : null;
@@ -9326,7 +9342,8 @@ Deno.serve(async (req: Request) => {
           bildAuftrag: String(kcMeta.auftrag || ""), bildStil: String(kcMeta.stil || ""),
           bildVorhanden: kcSlides[0]?.variant === "KI" && Boolean(kcSlides[0]?.ki_layout),
           referenzAuftrag: kcReferenz ? kcReferenz.auftrag || "Unbekannt." : "",
-          stilReferenz: body.stil_referenz === true,
+          stilReferenz: Boolean(kcStilBild) || body.stil_referenz === true,
+          stilReferenzSichtbar: Boolean(kcStilBild),
           verlauf, nachricht,
           systemInfo: (() => {
             const euro = (n: unknown) => Number.isFinite(Number(n)) && n !== null && n !== undefined ? `${Number(n).toFixed(3).replace(".", ",")} €` : "unbekannt";
@@ -9344,6 +9361,7 @@ Deno.serve(async (req: Request) => {
         if (!apiKey) return errorResponse(origin, "Für dieses Modell ist kein Schlüssel hinterlegt.", 409);
         const antwort = await callJsonModel({
           model: modell, apiKey, systemText: system, prompt, schema: KI_CHAT_SCHEMA,
+          ...(kcStilBild ? { images: [kcStilBild] } : {}),
           maxOutputTokens: 4_000, temperature: 0.6, thinkingLevel: "low", reasoningEffort: "low",
           attempts: 2, timeoutMs: 90_000,
         });
