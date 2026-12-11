@@ -1722,6 +1722,13 @@ body.as-asset-fullscreen .review-track-popover{visibility:hidden!important; poin
 @media (prefers-reduced-motion:reduce){#as-overlay .as-ki-ava--denkt, #as-overlay .as-ki-ava--denkt::before, #as-overlay .as-ki-ava--denkt::after{animation:none;}}
 #as-overlay .as-ki-bildrahmen{position:relative; display:inline-block; border-radius:10px; overflow:hidden; line-height:0;}
 #as-overlay .as-ki-bildrahmen img{max-width:min(100%,560px); max-height:58vh; border-radius:10px;}
+#as-overlay .as-ki-kennmarke{position:absolute; left:3%; bottom:3%; height:22px; padding:0 10px; border-radius:11px; background:rgba(0,22,62,.72); color:#fff; font:700 11px 'Circular Std',-apple-system,'Helvetica Neue',Arial,sans-serif; display:flex; align-items:center; gap:4px; letter-spacing:.3px; line-height:1;}
+#as-overlay .as-ki-kennmarke span{color:#8FB6FD;}
+#as-overlay .as-ki-textfrage{margin-top:10px; padding:10px 12px; border-radius:10px; background:#f1f5f9; font-size:13px; line-height:1.45;}
+#as-overlay .as-ki-textfrage ul{margin:6px 0 8px 18px; padding:0;}
+#as-overlay .as-ki-textfrage-knoepfe{display:flex; gap:8px; flex-wrap:wrap;}
+#as-overlay .as-ki-textfrage-knoepfe button{border:1px solid #cbd5e1; background:#fff; border-radius:8px; padding:6px 12px; font:inherit; font-size:13px; cursor:pointer;}
+#as-overlay .as-ki-textfrage-knoepfe button[data-ki-text-ok]{background:#00163e; border-color:#00163e; color:#fff;}
 #as-overlay .as-ki-bildrahmen img.is-neu{animation:asKiNeu .7s cubic-bezier(.2,.8,.2,1) both;}
 @keyframes asKiNeu{from{opacity:0; transform:scale(.96); filter:blur(8px);} to{opacity:1; transform:none; filter:none;}}
 #as-overlay .as-ki-schimmer{position:absolute; inset:0; background:linear-gradient(115deg, transparent 30%, rgba(255,255,255,.28) 45%, rgba(173,200,255,.32) 50%, rgba(255,255,255,.28) 55%, transparent 70%); background-size:300% 100%; animation:asKiWelle 3.6s cubic-bezier(.45,0,.55,1) infinite; mix-blend-mode:screen;}
@@ -2320,7 +2327,7 @@ import {
 // Nur noch für die beiden festen Porträts. Der Referenzinhalt selbst wandert
 // nie in ein erzeugtes Memo.
 import { MEMO_EXAMPLE } from "./memo-example.js?v=20261013-5";
-import { assetEtaLabel, assetEtaProgressPct, assetEtaRemainingMs, assetEtaStagesFromLog } from "./asset-eta.mjs?v=20261207-8";
+import { assetEtaLabel, assetEtaProgressPct, assetEtaRemainingMs, assetEtaStagesFromLog } from "./asset-eta.mjs?v=20261211-1";
 import { fehlerKlartext } from "./fehler-klartext.mjs?v=20261125-1";
 
 /* ─────────────────────────  Einstieg  ───────────────────────── */
@@ -5676,6 +5683,7 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
         asset_id: state.assetId, post_text: state.postText || "",
         ...(optionen.auftrag ? { chat_auftrag: optionen.auftrag } : {}),
         ...(optionen.referenz_id ? { referenz_id: optionen.referenz_id } : {}),
+        ...(optionen.auftrag && optionen.text_freigabe?.length ? { text_freigabe: optionen.text_freigabe } : {}),
         // Hochgeladene Stilreferenz, klein gehalten wegen der Grenze je Anfrage.
         ...(optionen.stil_referenz ? { stil_referenz: optionen.stil_referenz, anhang_rolle: optionen.anhang_rolle || "stil", anhang_hinweis: optionen.anhang_hinweis || "" } : {}),
         // Vorlage klein halten: das Gateway nimmt nur rund 512 KB je Anfrage.
@@ -5690,7 +5698,8 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
         format: String(res.stil?.aspect || "1:1"), ci_geprueft: Boolean(res.ci?.checked), ci_ok: Boolean(res.ci?.ok),
         ci_grund: String(res.ci?.reason || ""), erstellt: new Date().toISOString(),
         kosten_eur: Number(res.kosten_eur) || 0,
-        ki_kennzeichen: res.ki_kennzeichen && typeof res.ki_kennzeichen === "object" ? res.ki_kennzeichen : null,
+        ki_kennzeichen: kiKennzeichenNachBearbeitung(res.ki_kennzeichen, optionen.anpassen ? slide.ki_bild_meta?.ki_kennzeichen : null),
+        text_freigabe: Array.isArray(res.text_freigabe) ? res.text_freigabe.map(String) : [],
       };
       if (res.stats && state.ki) state.ki.stats = res.stats;
       const gespeichert = await api("save_privat_bild", { asset_id: state.assetId, index: 0, bild, stil_id: res.stil?.id || "", meta,
@@ -5710,6 +5719,18 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     state.kiLaeuft = false;
     render();
     kiEditorZeichne();
+  }
+
+  /**
+   * Beim Anpassen bleibt eine Kennzeichnung erhalten, die von Hand gesetzt war
+   * oder die die neue Pruefung nicht bestaetigen konnte (Anbieter nicht erreichbar).
+   */
+  function kiKennzeichenNachBearbeitung(neu, vorher) {
+    const n = neu && typeof neu === "object" ? neu : null;
+    if (!vorher || typeof vorher !== "object") return n;
+    if (vorher.quelle === "manuell") return vorher;
+    if (!n || n.quelle === "ungeprüft") return vorher.an ? vorher : n;
+    return n;
   }
 
   function ladeBild(src) {
@@ -5854,6 +5875,12 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     }
     let extra = "";
     if (n.caption) extra = `<div class="as-ki-aenderung"><i class="fa-solid fa-pen"></i>Caption im Editor geändert${n.version ? ` · Version ${n.version}` : ""}</div>`;
+    if (n.textFrage?.length) {
+      const i = state.ki.verlauf.indexOf(n);
+      return `<div class="as-ki-msg as-ki-msg--ki"><span class="as-ki-ava"><i class="fa-solid fa-wand-magic-sparkles"></i></span>
+        <div class="as-ki-blase">${esc(n.text)}<div class="as-ki-textfrage"><b>Der Bildstil erlaubt diesen Text nicht.</b> Für dieses Visual trotzdem ins Bild setzen?<ul>${n.textFrage.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
+        <div class="as-ki-textfrage-knoepfe"><button type="button" data-ki-text-ok="${i}">Text erlauben</button><button type="button" data-ki-text-nein="${i}">Ohne Text erzeugen</button></div></div></div></div>`;
+    }
     if (n.bild_auftrag) {
       // Gedankengang wie in modernen KI-Chats: offen und schimmernd, solange das
       // Visual entsteht; danach eingeklappt mit Dauer.
@@ -5869,7 +5896,7 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
       const gedanke = !zeilen.length ? "" : `<details class="as-ki-gedanke as-ki-gedanke--fertig"><summary><span class="as-ki-gedanke-titel">Gedankengang${n.dauer ? ` · ${n.dauer} s` : ""}</span><i class="fa-solid fa-chevron-right as-ki-gedanke-pfeil"></i></summary>${liste}</details>`;
       const antwort = n.alt ? esc(n.text) : kiWoerter(n.text);
       return `<div class="as-ki-msg as-ki-msg--ki${alt}"><span class="as-ki-ava"><i class="fa-solid fa-wand-magic-sparkles"></i></span>
-        <div class="as-ki-blase">${gedanke}${antwort}<div class="as-ki-aenderung"><i class="fa-solid fa-image"></i>${n.bild_modus === "anpassen" ? "Visual angepasst" : "Neues Visual"}${n.version ? ` · Version ${n.version}` : ""}${n.anhang_rolle && n.anhang_rolle !== "keine" ? ` · Anhang: ${esc({ objekte: n.anhang_hinweis ? `nur ${n.anhang_hinweis.split(/[,(.]/)[0].slice(0, 40)}` : "nur Objekte", stil: "nur Stil", motiv: "als Vorlage" }[n.anhang_rolle] || "")}` : ""}</div></div></div>`;
+        <div class="as-ki-blase">${gedanke}${antwort}<div class="as-ki-aenderung"><i class="fa-solid fa-image"></i>${n.bild_modus === "anpassen" ? "Visual angepasst" : "Neues Visual"}${n.version ? ` · Version ${n.version}` : ""}${n.textErlaubt ? " · Text freigegeben" : ""}${n.anhang_rolle && n.anhang_rolle !== "keine" ? ` · Anhang: ${esc({ objekte: n.anhang_hinweis ? `nur ${n.anhang_hinweis.split(/[,(.]/)[0].slice(0, 40)}` : "nur Objekte", stil: "nur Stil", motiv: "als Vorlage" }[n.anhang_rolle] || "")}` : ""}</div></div></div>`;
     }
     if (n.karte?.art === "visual_auswahl") {
       const kt = n.karte;
@@ -5991,7 +6018,7 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     const meta = state.slides[0]?.ki_bild_meta || {};
     // Schimmer nur, solange wirklich ein Visual entsteht, nicht beim blossen Nachdenken.
     return `<div class="as-ki-bildbox${k.erzeugtVisual ? " is-laeuft" : ""}">
-        <div class="as-ki-bildrahmen">${bildSrc ? `<img src="${attr(bildSrc)}" alt="" class="${k.neuesVisual ? "is-neu" : ""}">` : '<div class="as-ki-auftrag">Noch kein Visual.</div>'}
+        <div class="as-ki-bildrahmen">${bildSrc ? `<img src="${attr(bildSrc)}" alt="" class="${k.neuesVisual ? "is-neu" : ""}">${meta.ki_kennzeichen?.an ? '<span class="as-ki-kennmarke" aria-label="KI-Kennzeichnung"><span>\u2726</span>AI</span>' : ""}` : '<div class="as-ki-auftrag">Noch kein Visual.</div>'}
           ${k.erzeugtVisual ? '<span class="as-ki-schimmer" aria-hidden="true"></span><span class="as-ki-laeuft"><i class="fa-solid fa-wand-magic-sparkles"></i>Visual wird erzeugt</span>' : ""}</div>
         ${state.kiFortschritt?.fehler && !k.erzeugtVisual ? `<div class="as-ki-auftrag" style="color:#b91c1c">${esc(state.kiFortschritt.fehler)}</div>` : ""}
       </div>
@@ -6369,13 +6396,25 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
       const denkStart = k.live?.start || Date.now();
       k.live = null;
       if (res?.zeit) nutzerEintrag.zeit = res.zeit;
-      const eintrag = { rolle: "ki", ziel, zweig: true, zeit: res?.zeit || new Date().toISOString(), liveGesehen, denkStart, gedanken: String(res?.gedanken || ""), status: res?.status || "", text: String(res?.antwort || ""), caption: res?.caption || "", bild_auftrag: res?.bild_auftrag || "", bild_modus: res?.bild_modus || "", anhang_rolle: res?.anhang_rolle || "", anhang_hinweis: res?.anhang_hinweis || "", karte: res?.karte || null, guardrail: res?.guardrail || null, regeln: Array.isArray(res?.regeln) ? res.regeln : null, referenz_id: optionen.referenz_id || "" };
+      const eintrag = { rolle: "ki", ziel, zweig: true, zeit: res?.zeit || new Date().toISOString(), liveGesehen, denkStart, gedanken: String(res?.gedanken || ""), status: res?.status || "", text: String(res?.antwort || ""), caption: res?.caption || "", bild_auftrag: res?.bild_auftrag || "", bild_text: Array.isArray(res?.bild_text) ? res.bild_text.map(String) : [], bild_modus: res?.bild_modus || "", anhang_rolle: res?.anhang_rolle || "", anhang_hinweis: res?.anhang_hinweis || "", karte: res?.karte || null, guardrail: res?.guardrail || null, regeln: Array.isArray(res?.regeln) ? res.regeln : null, referenz_id: optionen.referenz_id || "" };
       if (res?.stats) k.stats = res.stats;
       // Caption-Vorschlaege landen direkt im Editor, mit Version und Autosave.
       if (eintrag.caption) eintrag.version = kiCaptionSetzen(sterneZuFett(eintrag.caption), nachricht);
       k.verlauf.push(eintrag);
       // Visual-Vorschlaege werden sofort erzeugt, ohne zweiten Klick.
+      // Text im Bild weicht von der Textregel des Stils ab: erst bestaetigen lassen.
+      const freigegeben = kiTextFreigabe();
+      const neueTexte = eintrag.bild_auftrag ? eintrag.bild_text.filter((t) => !freigegeben.includes(t)) : [];
+      if (neueTexte.length) {
+        eintrag.anfrage = nachricht;
+        eintrag.textFrage = neueTexte;
+        eintrag.start = denkStart;
+        k.laeuft[ziel] = false;
+        kiEditorZeichne();
+        return;
+      }
       if (eintrag.bild_auftrag) {
+        eintrag.text_freigabe = eintrag.bild_text;
         eintrag.anfrage = nachricht;
         eintrag.arbeitet = true;
         eintrag.start = denkStart;
@@ -6398,6 +6437,29 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     if (k.ziel === ziel) kiEditor.querySelector("[data-ki-eingabe]")?.focus();
   }
 
+  /** Vom Nutzer bestaetigte Bildtexte des aktuellen Visuals. Der Bildstil bleibt unveraendert. */
+  function kiTextFreigabe() {
+    const liste = state.slides[0]?.ki_bild_meta?.text_freigabe;
+    return Array.isArray(liste) ? liste.map(String) : [];
+  }
+
+  function kiTextAntwort(index, erlauben) {
+    const k = state.ki;
+    const n = k?.verlauf?.[index];
+    if (!n?.textFrage || k.laeuft.bild) return;
+    if (erlauben) n.text_freigabe = n.bild_text;
+    else {
+      n.text_freigabe = n.bild_text.filter((t) => !n.textFrage.includes(t));
+      n.bild_auftrag = n.bild_auftrag.replace(/(Zusätzlich erlaubte Wörter im Bild:)[^\n]*/i, n.text_freigabe.length ? `$1 ${n.text_freigabe.map((t) => `"${t}"`).join(", ")}` : "$1 keine");
+    }
+    n.textErlaubt = erlauben;
+    n.textFrage = null;
+    n.arbeitet = true;
+    n.start = Date.now();
+    kiEditorZeichne();
+    void kiVisualErzeugen(n);
+  }
+
   async function kiVisualErzeugen(n) {
     const k = state.ki;
     if (!n?.bild_auftrag || k.laeuft.bild) return;
@@ -6405,7 +6467,7 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     k.erzeugtVisual = true;
     k.hinweisVisual = "";
     kiEditorZeichne();
-    await bauePrivatBild({ auftrag: n.bild_auftrag, anpassen: n.bild_modus === "anpassen", notiz: n.anfrage || "", referenz_id: n.referenz_id || "", stil_referenz: n.anhang_rolle && n.anhang_rolle !== "keine" ? k.stilReferenz || "" : "", anhang_rolle: n.anhang_rolle || "", anhang_hinweis: n.anhang_hinweis || "" });
+    await bauePrivatBild({ auftrag: n.bild_auftrag, anpassen: n.bild_modus === "anpassen", notiz: n.anfrage || "", referenz_id: n.referenz_id || "", stil_referenz: n.anhang_rolle && n.anhang_rolle !== "keine" ? k.stilReferenz || "" : "", anhang_rolle: n.anhang_rolle || "", anhang_hinweis: n.anhang_hinweis || "", text_freigabe: n.text_freigabe || [] });
     k.laeuft.bild = false;
     k.erzeugtVisual = false;
     n.arbeitet = false;
@@ -6426,6 +6488,10 @@ export function openAssetStudio({ kind, articleId, signal, callApi, escapeHtml, 
     if (event.target === kiEditor || event.target.closest("[data-ki-zu]")) { kiEditorSchliessen(); return; }
     if (event.target.closest("[data-ki-perf]")) { k.perfOffen = !k.perfOffen; k.modellOffen = false; kiEditorZeichne(); return; }
     if (event.target.closest("[data-ki-verdichten]")) { void kiVerdichten(); return; }
+    const textOk = event.target.closest("[data-ki-text-ok]");
+    if (textOk) { kiTextAntwort(Number(textOk.getAttribute("data-ki-text-ok")), true); return; }
+    const textNein = event.target.closest("[data-ki-text-nein]");
+    if (textNein) { kiTextAntwort(Number(textNein.getAttribute("data-ki-text-nein")), false); return; }
     if (k.perfOffen && !event.target.closest(".as-ki-perf-menu")) { k.perfOffen = false; kiEditorZeichne(); return; }
     if (event.target.closest("[data-ki-modellknopf]")) { k.modellOffen = !k.modellOffen; kiEditorZeichne(); return; }
     const wahl = event.target.closest("[data-ki-modellwahl]");

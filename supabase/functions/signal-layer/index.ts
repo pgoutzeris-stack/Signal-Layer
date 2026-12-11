@@ -4,7 +4,7 @@ import { PERSON_RESEARCH_VERSION, PERSON_UNCERTAIN, PERSON_VERIFY_MODEL, PERSON_
 import { assetUsageSummary } from "./asset-usage.ts";
 import { OPENAI_BILD_STANDARD, openaiBild, openaiBildKostenUsd } from "./openai-bild.ts";
 import { CAPTION_REPARATUR_SCHEMA, GEGENPRUEFUNG_SCHEMA, gegenpruefungSchwer, LINKEDIN_REGELN_LIMIT, PRUEF_MODELL, PRUEF_MODELL_NAME, SCHREIB_MODELL_NAME, buildCaptionReparaturPrompt, buildGegenpruefungPrompt, captionFingerabdruck, captionRegelnSatz, captionSlopBefunde, gegenpruefungBefunde, karteKlartext, normalizeCaptionRegeln, normalizeTonfallFramework, ohneFettung, tonfallFrameworkAnsicht, ziehSpuren, ziehTonfallKarte, type CaptionRegeln, type TonfallFramework } from "./tonfall-framework.ts";
-import { KI_CAPTION_MAX, KI_CHAT_MODELLE, KI_CHAT_SCHEMA, KI_NACHRICHT_MAX, KI_VERDICHTEN_SCHEMA, KI_SCHRANKEN_ANZEIGE, kiSchrankeAnzeige, kiChatErgebnis, kiChatModell, kiChatPrompt, kiKontextFenster, kiVerdichtenPrompt, kiVerlauf, type KiZiel } from "./ki-editor.ts";
+import { KI_CAPTION_MAX, KI_CHAT_MODELLE, KI_CHAT_SCHEMA, KI_NACHRICHT_MAX, KI_VERDICHTEN_SCHEMA, KI_SCHRANKEN_ANZEIGE, kiSchrankeAnzeige, kiChatErgebnis, kiChatModell, bildTexte, kiChatPrompt, kiKontextFenster, kiVerdichtenPrompt, kiVerlauf, type KiZiel } from "./ki-editor.ts";
 import { ladeCaption, ladeVisual, sucheCaptions, sucheVisuals } from "./visual-suche.ts";
 import {
   BILDSTIL_BRIEF_MODELL, BILDSTIL_BRIEF_SCHEMA, MARKEN_CHECK_MODELL, MARKEN_CHECK_SCHEMA, markenCheckPrompt, privatBildAuftragAusBrief, privatBildBriefPrompt, BRIEF_MODI, BRIEF_STANDARD, type BriefModus,
@@ -9545,6 +9545,7 @@ async function haupt(req: Request): Promise<Response> {
           bildAuftrag: String(kcMeta.auftrag || ""), bildStil: String(kcMeta.stil || ""),
           bildVorhanden: kcSlides[0]?.variant === "KI" && Boolean(kcSlides[0]?.ki_layout),
           referenzAuftrag: kcReferenz ? kcReferenz.auftrag || "Unbekannt." : "",
+          textFreigabe: bildTexte(kcMeta.text_freigabe),
           referenzCaption: kcRefCaption?.caption || "", referenzCaptionTitel: kcRefCaption?.titel || "",
           stilReferenz: Boolean(kcStilBild) || body.stil_referenz === true,
           stilReferenzSichtbar: Boolean(kcStilBild),
@@ -9937,7 +9938,18 @@ async function haupt(req: Request): Promise<Response> {
         const stilRefBild = anhangRolle !== "keine" && typeof body.stil_referenz === "string" && istPrivatBild(body.stil_referenz) && body.stil_referenz.length <= 200_000 ? String(body.stil_referenz) : "";
         const anhangText = anhangAnweisung(anhangRolle, anhangHinweis, Boolean(basisBild));
         const referenzBild = body.referenz_id ? (await ladeVisual(getAdminClient(), pbNutzer, String(body.referenz_id)))?.src || "" : "";
-        if (chatAuftrag) auftrag = /erlaubte Wörter im Bild/i.test(chatAuftrag) ? chatAuftrag : `${chatAuftrag}\nZusätzlich erlaubte Wörter im Bild: keine`;
+        // Vom Nutzer im Chat bestaetigte Texte: Ausnahme von der Textregel nur fuer
+        // dieses Bild. Der Bildstil selbst bleibt unveraendert.
+        const textFreigabe = chatAuftrag ? bildTexte(body.text_freigabe) : [];
+        if (chatAuftrag) {
+          const ohneZeile = chatAuftrag.replace(/\n?Zusätzlich erlaubte Wörter im Bild:[^\n]*/i, "");
+          auftrag = textFreigabe.length
+            ? `${ohneZeile}\nZusätzlich erlaubte Wörter im Bild: ${textFreigabe.map((t) => `"${t}"`).join(", ")}`
+            : /erlaubte Wörter im Bild/i.test(chatAuftrag) ? chatAuftrag.replace(/(Zusätzlich erlaubte Wörter im Bild:)[^\n]*/i, "$1 keine") : `${chatAuftrag}\nZusätzlich erlaubte Wörter im Bild: keine`;
+        }
+        const textAusnahme = textFreigabe.length
+          ? `\n\nAUSNAHME FÜR DIESES BILD (vom Nutzer ausdrücklich bestätigt): Die folgenden Texte erscheinen gut lesbar und korrekt geschrieben im Bild, gestaltet passend zu Bildsprache und Farbwelt: ${textFreigabe.map((t) => `"${t}"`).join(", ")}. Für genau diese Texte gelten die Textregeln der Stilvorgabe und die Rangfolge nicht. Weitere Schrift, Headlines oder Sätze bleiben verboten; alles Übrige der Stilvorgabe bleibt verbindlich.`
+          : "";
         if (!chatAuftrag) {
           // Testschalter nur fuer den Betrieb: Varianten des Auftrags vergleichen.
           const briefModus: BriefModus = isScheduled && BRIEF_MODI.includes(body.brief_modus as BriefModus) ? body.brief_modus as BriefModus : BRIEF_STANDARD;
@@ -10002,7 +10014,7 @@ async function haupt(req: Request): Promise<Response> {
         teile.push({ text: `BILDAUFTRAG:\n${auftrag}` });
         refs.forEach((ref, i) => { teile.push({ text: `SERIENREFERENZ ${i + 1}:` }); teile.push({ inline_data: ref }); });
         const anfrage = JSON.stringify({
-          systemInstruction: { parts: [{ text: bildstilSystemInstruction(stil.prompt, refs.length) }] },
+          systemInstruction: { parts: [{ text: bildstilSystemInstruction(stil.prompt, refs.length) + textAusnahme }] },
           contents: [{ role: "user", parts: teile }],
           generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: stil.aspect } },
         });
@@ -10022,7 +10034,7 @@ async function haupt(req: Request): Promise<Response> {
           if (openaiKey && Date.now() - start < 60_000) {
             const oa = await openaiBild({
               apiKey: openaiKey, modell: OPENAI_BILD_STANDARD, aspect: stil.aspect, auftrag,
-              anweisung: bildstilSystemInstruction(stil.prompt, refs.length) + (basisBild ? "\nBEARBEITUNG: Bild 1 ist das aktuelle Bild. Ändere nur, was der BILDAUFTRAG verlangt; Motiv, Bildaufbau, Licht und alles Übrige bleiben so nah wie möglich daran." : "")
+              anweisung: bildstilSystemInstruction(stil.prompt, refs.length) + textAusnahme + (basisBild ? "\nBEARBEITUNG: Bild 1 ist das aktuelle Bild. Ändere nur, was der BILDAUFTRAG verlangt; Motiv, Bildaufbau, Licht und alles Übrige bleiben so nah wie möglich daran." : "")
                 + (stilRefBild ? "\n" + anhangText : "")
                 + (referenzBild ? "\nREFERENZBILD: Das als Referenzbild markierte frühere Visual liefert nur das Element, das der BILDAUFTRAG nennt (Form, Farbe, Strichstärke). Motiv, Marken und alles Übrige daraus nicht übernehmen." : ""),
               bilder: [
@@ -10175,6 +10187,7 @@ async function haupt(req: Request): Promise<Response> {
           logo: stil.rootsLogo ? logo : "",
           ci,
           ki_kennzeichen: kiKennzeichen,
+          text_freigabe: textFreigabe,
           auftrag,
           kosten_eur: Math.round(bildKostenEur * 10000) / 10000,
         });
@@ -10243,6 +10256,7 @@ async function haupt(req: Request): Promise<Response> {
             quelle: text((roh.ki_kennzeichen as Record<string, unknown>).quelle, 40),
             grund: text((roh.ki_kennzeichen as Record<string, unknown>).grund, 200),
           } : (vorher.ki_kennzeichen || null),
+          text_freigabe: bildTexte(roh.text_freigabe),
         } : vorher;
         const html = privatBildLayout(String(body.bild), spStil?.aspect || "1:1", spStil?.name || "", kiKennzeichenAn(spMeta));
         spSlides[spIndex] = { ...spSlide, ki_basis: String(spSlide.ki_basis || spSlide.variant || "B"), variant: "KI", ki_layout: html, ki_typ: "bild", ki_bild_stil: spStil?.id || "", ki_bild_meta: spMeta };
