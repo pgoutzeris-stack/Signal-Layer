@@ -478,13 +478,10 @@ async function loadResults({ keepStatus = false } = {}) {
       zeichneLanes();
       signaleInCache();
     });
-    const [rejected, status] = await Promise.all([
-      ctx.callApi("list_simple_rejected", { limit: 60, reasons: ["zu_unsicher", "evidenz_fehlt", "familie_nicht_erlaubt"], ...versionFilter }),
+    const [status] = await Promise.all([
       ctx.callApi("get_simple_run_status"),
       lanes,
     ]);
-    rejectedRows = rejected.articles || [];
-    renderRejected(rejectedRows, simpleRules?.reject_labels);
     if (!keepStatus) {
       lastRun = status.run || null;
       triggerBackfill = status.trigger_backfill || null;

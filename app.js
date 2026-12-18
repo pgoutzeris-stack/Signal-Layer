@@ -8,7 +8,7 @@ import { deriveSimpleHeaderState, simpleProgressCounts, simpleRunErrorPresentati
 import { advancedVersionLabel, simpleVersionDateLabel } from "./simple-view-state.mjs?v=20261013-5";
 import { ROOTS_PARENT_ORIGINS, externalUrlFromValue, hasExternalSource, parentOriginCandidates } from "./external-links.mjs?v=20261201-domain";
 import { paywallPillHtml } from "./paywall-pill.mjs?v=20260930-1";
-import { activateSimpleMode, deactivateSimpleMode, initSimpleMode, renderSimpleSettings, showSimpleView } from "./simple-mode.js?v=20261211-1";
+import { activateSimpleMode, deactivateSimpleMode, initSimpleMode, renderSimpleSettings, showSimpleView } from "./simple-mode.js?v=20261218-1";
 import { articleDisplayTitle, articleOriginalTitle } from "./article-title.mjs?v=20260930-1";
 // Das Asset-Studio legt sich als eigenes Overlay über das Artikel-Popup und
 // bekommt alles Nötige übergeben, damit es keine App-Interna anfassen muss.
@@ -1992,7 +1992,7 @@ function archiveSourceName(article) {
 function refreshArchiveSourceOptions() {
   const sourceNames = [...new Set(archiveArticles.map(archiveSourceName).filter(Boolean))]
     .sort((a, b) => a.localeCompare(b, "de"));
-  els.archiveSourceFilter.innerHTML = `<option value="all">Alle Quellen</option>${sourceNames
+  if (els.archiveSourceFilter) els.archiveSourceFilter.innerHTML = `<option value="all">Alle Quellen</option>${sourceNames
     .map((source) => `<option value="${escapeHtml(source)}">${escapeHtml(source)}</option>`).join("")}${emptySourceOptionsHtml(sourceNames)}`;
   pruneSelection(archiveViewState.sources, sourceNames);
 }
@@ -2000,7 +2000,7 @@ function refreshArchiveSourceOptions() {
 function refreshArchiveArticleTypeOptions() {
   const types = Object.keys(ARTICLE_TYPE_LABELS)
     .sort((a, b) => ARTICLE_TYPE_LABELS[a].localeCompare(ARTICLE_TYPE_LABELS[b], "de"));
-  els.archiveArticleTypeFilter.innerHTML = `<option value="all">Alle Artikeltypen</option>${types
+  if (els.archiveArticleTypeFilter) els.archiveArticleTypeFilter.innerHTML = `<option value="all">Alle Artikeltypen</option>${types
     .map((type) => `<option value="${escapeHtml(type)}">${escapeHtml(ARTICLE_TYPE_LABELS[type])}</option>`).join("")}`;
   pruneSelection(archiveViewState.articleTypes, types);
 }
@@ -2074,8 +2074,8 @@ async function loadDashboardSummary() {
   try {
     const stats = await callApi("get_tagging_stats");
     els.dashboardReliableCount.textContent = Number(stats.reliable || 0).toLocaleString("de-DE");
-    els.dashboardReviewCount.textContent = Number(stats.uncertain || 0).toLocaleString("de-DE");
-    els.dashboardArchiveCount.textContent = Number((stats.legacy || 0) + (stats.rejected || 0) + (stats.error || 0) + (stats.pending || 0)).toLocaleString("de-DE");
+    if (els.dashboardReviewCount) els.dashboardReviewCount.textContent = Number(stats.uncertain || 0).toLocaleString("de-DE");
+    if (els.dashboardArchiveCount) els.dashboardArchiveCount.textContent = Number((stats.legacy || 0) + (stats.rejected || 0) + (stats.error || 0) + (stats.pending || 0)).toLocaleString("de-DE");
   } catch { /* dashboard counters are non-critical */ }
 }
 
@@ -4831,7 +4831,7 @@ function bindUi() {
   });
   // Article-type filter is server-side (full archive), so re-fetch on change.
   // The multi-select toggles already updated archiveViewState.articleTypes.
-  els.archiveArticleTypeFilter.addEventListener("change", () => {
+  els.archiveArticleTypeFilter?.addEventListener("change", () => {
     void loadArchive();
   });
   const updateArchiveView = () => {
@@ -4839,9 +4839,9 @@ function bindUi() {
     renderArchive();
   };
   [els.archiveSourceFilter, els.archiveSort].forEach((control) =>
-    control.addEventListener("change", updateArchiveView)
+    control?.addEventListener("change", updateArchiveView)
   );
-  els.archiveLoadMore.addEventListener("click", () => void loadArchive(true));
+  els.archiveLoadMore?.addEventListener("click", () => void loadArchive(true));
   const updateSignalView = () => {
     signalViewState.sort = els.signalSort.value;
     renderFindings("marketing");
@@ -5490,7 +5490,6 @@ export function initApp(client) {
   void loadAdvancedVersions();
   void loadFindings("marketing");
   void loadFindings("sales");
-  void loadReviewArticles();
   void loadDashboardSummary();
   // Load the configured source list up front so the filter dropdowns can show
   // crawled-but-empty sources; refresh the source filters once it arrives.

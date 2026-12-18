@@ -2190,7 +2190,6 @@
         <button type="button" class="sidebar-icon-btn active" data-app-view="dashboard" title="Dashboard"><i class="fa-solid fa-house"></i><span class="sidebar-label">Dashboard</span></button>
         <button type="button" class="sidebar-icon-btn" data-app-view="results" title="Signale"><i class="fa-solid fa-tower-broadcast"></i><span class="sidebar-label">Signale</span></button>
         <button type="button" class="sidebar-icon-btn" data-app-view="contents" title="Content"><i class="fa-solid fa-pen-nib"></i><span class="sidebar-label">Content</span></button>
-        <button type="button" class="sidebar-icon-btn" data-app-view="archive" title="Archiv"><i class="fa-solid fa-box-archive"></i><span class="sidebar-label">Archiv</span></button>
       </nav>
       <div class="sidebar-spacer"></div>
       <button type="button" class="sidebar-icon-btn" id="btn-settings" title="Einstellungen"><i class="fa-solid fa-gear"></i><span class="sidebar-label">Einstellungen</span></button>
@@ -2289,8 +2288,6 @@
           <div class="pi-dashboard" data-performance-dashboard="advanced"></div>
           <div class="overview-grid">
             <article class="overview-card"><i class="fa-solid fa-shield-halved"></i><span>Zuverlässige Signale</span><b id="dashboard-reliable-count">-</b></article>
-            <article class="overview-card"><i class="fa-solid fa-user-check"></i><span>Manuelle Prüfung</span><b id="dashboard-review-count">-</b></article>
-            <article class="overview-card overview-card--archive"><i class="fa-solid fa-box-archive"></i><span>Archivierte Artikel</span><b id="dashboard-archive-count">-</b></article>
           </div>
         </section>
 
@@ -2342,39 +2339,11 @@
             </div>
           </div>
         </div>
-        <section class="track-card results-review-section"><div class="track-card-header"><i class="fa-solid fa-user-check"></i> Manuelle Prüfung <span class="track-count" id="review-count">0</span></div><div class="review-list" id="results-review-list"><div class="roots-loader"></div></div></section>
-        </section>
-
-        <section class="app-view" id="view-archive">
-          <div class="view-header" hidden><div><h2>Archiv <span class="track-count" id="archive-count">0</span></h2></div></div>
-          <nav class="signal-toolbar" aria-label="Archiv sortieren und filtern">
-            <div class="signal-toolbar-controls">
-              <select class="signal-toolbar-select" id="archive-article-type-filter" aria-label="Artikeltyp filtern"><option value="all">Alle Artikeltypen</option></select>
-              <select class="signal-toolbar-select" id="archive-source-filter" aria-label="Quelle filtern"><option value="all">Alle Quellen</option></select>
-              <select class="signal-toolbar-select" id="archive-sort" aria-label="Archiv sortieren"><option value="recommended">Empfohlen</option><option value="newest">Neueste zuerst</option><option value="confidence">Höchste Relevanz</option></select>
-            </div>
-          </nav>
-          <div class="archive-list" id="archive-list"><div class="roots-loader"></div></div>
-          <button type="button" class="btn-secondary archive-load-more" id="archive-load-more" hidden><i class="fa-solid fa-plus"></i> Weitere Artikel laden</button>
         </section>
 
         <!-- Einfacher Modus: Dashboard -->
         <section class="app-view" id="view-simple-dashboard">
           <div class="pi-dashboard" data-performance-dashboard="simple"></div>
-        </section>
-
-        <!-- Einfacher Modus: Archiv -->
-        <section class="app-view" id="view-simple-archive">
-          <div class="view-header" hidden><div><h2>Archiv <span class="track-count" id="simple-archive-count">0</span></h2></div></div>
-          <nav class="signal-toolbar" aria-label="Archiv sortieren und filtern">
-            <div class="signal-toolbar-controls">
-              <select class="signal-toolbar-select" id="simple-archive-reason-filter" aria-label="Grund filtern"><option value="all">Alle Gründe</option></select>
-              <select class="signal-toolbar-select" id="simple-archive-source-filter" aria-label="Quelle filtern"><option value="all">Alle Quellen</option></select>
-              <select class="signal-toolbar-select" id="simple-archive-sort" aria-label="Archiv sortieren"><option value="newest">Neueste zuerst</option><option value="reason">Nach Grund</option></select>
-            </div>
-          </nav>
-          <div class="archive-list" id="simple-archive-list"><div class="roots-loader"></div></div>
-          <button type="button" class="btn-secondary archive-load-more" id="simple-archive-load-more" hidden><i class="fa-solid fa-plus"></i> Weitere Artikel laden</button>
         </section>
 
         <!-- Content: alle fertigen Entwuerfe, in beiden Modi -->
@@ -2449,7 +2418,6 @@
               <div class="track-findings-list" id="simple-list-sales"><div class="roots-loader"></div></div>
             </div>
           </div>
-          <section class="track-card results-review-section"><div class="track-card-header"><i class="fa-solid fa-user-check"></i> Manuelle Prüfung <span class="track-count" id="simple-rejected-count">0</span></div><div class="review-list" id="simple-rejected-list"><div class="roots-loader"></div></div></section>
         </section>
 
       </div>
@@ -2731,7 +2699,7 @@ try {
 </script>
 <script type="module">
 import { SB_URL, SB_ANON } from './config.js';
-  import { initApp } from './app.js?v=20261211-1';
+  import { initApp } from './app.js?v=20261218-1';
 
 const { createClient } = window.supabase;
 const signalLayerEmbeddedAuth = window.parent !== window;

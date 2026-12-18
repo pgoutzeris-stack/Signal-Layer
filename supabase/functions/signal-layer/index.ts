@@ -6975,18 +6975,14 @@ async function tagArticle(
     routeValueScores.sales.reason = components.reason
       || "Sales-Grenzfall mit belegtem Tier-1-Anlass, bei dem ROOTS-Leistungsmatch, Triggerstärke oder Sicherheit noch offen sind.";
   }
+  // Keine manuelle Prüfung mehr (Entscheid 18.12.2026): ein Grenzfall ist
+  // kein Signal. Die KI entscheidet allein zwischen reliable und rejected.
   if (classification.relevance_status === "uncertain") {
-    if (marketingBorderline) manualReviewTracks.push("marketing");
-    if (salesBorderline) manualReviewTracks.push("sales");
-    // "uncertain" is reserved for a real human trade-off. No direct ROOTS
-    // evidence on either route means archive, not a noisy review task.
-    if (manualReviewTracks.length === 0) {
-      classification.relevance_status = "rejected";
-      classification.rejection_reasons = [
-        "Kein belegter Marketing- oder Sales-Grenzfall: keine Route erfüllt genügend Pflichtkriterien für eine menschliche Abwägung.",
-        ...classification.rejection_reasons,
-      ];
-    }
+    classification.relevance_status = "rejected";
+    classification.rejection_reasons = [
+      "Grenzfall ohne ausreichende Belege: kein Signal.",
+      ...classification.rejection_reasons,
+    ];
   }
   const manualReviewReason = manualReviewTracks.length
     ? `${manualReviewTracks.includes("marketing") ? "Marketing: ROOTS-relevante Evidenz vorhanden, aber mindestens ein Pflichtkriterium wie Übertragbarkeit, Substanz oder Sicherheit ist offen. " : ""}${manualReviewTracks.includes("sales") ? "Sales: Tier-1-Anlass und strategische Herausforderung sind belegt, aber mindestens ein Pflichtkriterium wie ROOTS-Leistungsmatch, Triggerstärke oder Sicherheit ist offen." : ""}`.trim()
@@ -9168,7 +9164,7 @@ async function haupt(req: Request): Promise<Response> {
           const contentUnavailable = hardReasons.includes("Artikelinhalt nicht verfügbar oder Extraktion fehlgeschlagen");
           return corsResponse(origin, {
             model: "deterministic-rules", classification: {
-              relevance_status: contentUnavailable ? "uncertain" : "rejected", overall_confidence: 1,
+              relevance_status: "rejected", overall_confidence: 1,
               article_type: hardReasons.some((reason) => reason.includes("Karriere")) ? "career" : "other",
               language: detectLanguage(articleText), rejection_reasons: hardReasons,
             },
@@ -13436,7 +13432,7 @@ async function haupt(req: Request): Promise<Response> {
           }];
           return [];
         });
-        const combined = [...reliableFindings, ...reviewFindings]
+        const combined = [...reliableFindings]
           .sort((a: any, b: any) => Number(b.confidence || 0) - Number(a.confidence || 0));
         const seenArticles = new Set<string>();
         const acceptedEvents: Array<{ key: string; company: string; publishedAt: number }> = [];
