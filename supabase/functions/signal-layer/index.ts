@@ -1224,10 +1224,15 @@ async function kiBudgetLage(): Promise<KiBudgetLage> {
 async function isScheduledTrigger(req: Request): Promise<boolean> {
   const provided = req.headers.get("x-cron-secret");
   if (!provided) return false;
+  const now = Date.now();
+  if (cronSecretCache && now - cronSecretCache.at < 5 * 60 * 1000 && cronSecretCache.value === provided) return true;
+  // Bei Abweichung immer frisch lesen, damit ein rotiertes Geheimnis sofort gilt.
   const { data } = await getAdminClient()
     .schema("shared").rpc("get_api_key", { p_key_name: "signal_layer_cron_secret" });
+  if (data) cronSecretCache = { value: String(data), at: now };
   return !!data && data === provided;
 }
+let cronSecretCache: { value: string; at: number } | null = null;
 
 // ---------------------------------------------------------------------------
 // Internal-call auth — run_crawl fires a fire-and-forget request to itself
@@ -11500,8 +11505,8 @@ async function haupt(req: Request): Promise<Response> {
             .select("*").eq("id", sourceId).single();
           if (sourceErr || !source) throw new Error(sourceErr?.message || "source not found");
 
-          const { data: tier1Companies } = await admin.schema("signal_layer").from("tier1_companies")
-            .select("name, aliases").eq("active", true);
+          // Gecacht (10 Min.): jeder Crawl-Schritt ist ein eigener Aufruf.
+          const tier1Companies = await getSimpleTier1Companies();
           const crawlPolicy = getCrawlPolicy(source);
           const pipelineConfig = await getPipelineConfig();
           // Source-specific settings are the result of the source audit and
@@ -11569,9 +11574,15 @@ async function haupt(req: Request): Promise<Response> {
             .filter((candidate) => !includeUrlPattern || candidate.url.toLowerCase().includes(includeUrlPattern))
             .slice(0, crawlPolicy.maxCandidates);
 
-          const { data: existingArticles } = await admin.schema("signal_layer").from("articles")
-            .select("url").eq("source_id", source.id);
-          const knownUrls = new Set((existingArticles || []).map((a: { url: string }) => a.url));
+          // Nur die Kandidaten nachschlagen statt alle URLs der Quelle zu laden:
+          // das kostete Egress und lief bei mehr als 1.000 Artikeln in die
+          // PostgREST-Zeilengrenze, bekannte URLs fehlten dann.
+          const candidateUrls = [...new Set(candidates.map((c) => c.url).filter(Boolean))];
+          const { data: existingArticles, error: knownErr } = candidateUrls.length
+            ? await admin.schema("signal_layer").rpc("known_article_urls", { p_source_id: source.id, p_urls: candidateUrls })
+            : { data: [], error: null };
+          if (knownErr) throw new Error(`known_article_urls: ${knownErr.message}`);
+          const knownUrls = new Set((existingArticles || []).map((a: { url: string } | string) => typeof a === "string" ? a : a.url));
           // Keep the cursor on the stable provider result. Applying the
           // offset after removing newly inserted URLs shrinks the list on
           // every hop and silently skips candidates.
